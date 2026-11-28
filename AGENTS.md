@@ -74,3 +74,10 @@ make phpstan   # PHPStan
 make examples  # run all CLI examples against sample data
 make check     # test + lint + phpstan + examples + composer validate --strict
 ```
+
+CI (`.github/workflows/ci.yml`): `make check` on PHP 8.1-8.5, coverage on 8.1,
+and the same suite plus lint/phpstan/examples on PHP 8.0 (ubuntu-22.04 runner).
+PHPUnit 10+ needs PHP 8.1, so the 8.0 job resolves PHPUnit 9.6 and runs the
+suite with `phpunit-php80.xml.dist`; keep that file in sync with
+`phpunit.xml.dist`. `composer.lock` is not committed, so CI installs with
+`composer update` to resolve dev dependencies per PHP version.

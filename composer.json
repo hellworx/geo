@@ -23,7 +23,7 @@
         "ext-xmlwriter": "*"
     },
     "require-dev": {
-        "phpunit/phpunit": "^10.5 || ^11.5",
+        "phpunit/phpunit": "^9.6 || ^10.5 || ^11.5",
         "phpstan/phpstan": "^2.0"
     },
     "autoload": {
