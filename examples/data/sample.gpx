@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="hellworx/geodata examples" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Krakow loop</name>
+    <desc>Small sample track around Krakow</desc>
+    <time>2026-01-01T08:00:00Z</time>
+    <bounds minlat="50.0500" minlon="19.9300" maxlat="50.0700" maxlon="19.9600"/>
+  </metadata>
+  <wpt lat="50.0614" lon="19.9372">
+    <ele>219.0</ele>
+    <name>Main Square</name>
+  </wpt>
+  <trk>
+    <name>Morning walk</name>
+    <type>walking</type>
+    <trkseg>
+      <trkpt lat="50.0614" lon="19.9372"><ele>219.0</ele><time>2026-01-01T08:00:00Z</time></trkpt>
+      <trkpt lat="50.0620" lon="19.9400"><ele>221.0</ele><time>2026-01-01T08:05:00Z</time></trkpt>
+      <trkpt lat="50.0630" lon="19.9450"><ele>224.0</ele><time>2026-01-01T08:10:00Z</time></trkpt>
+      <trkpt lat="50.0640" lon="19.9500"><ele>226.0</ele><time>2026-01-01T08:15:00Z</time></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="50.0650" lon="19.9550"><ele>228.0</ele><time>2026-01-01T08:20:00Z</time></trkpt>
+      <trkpt lat="50.0660" lon="19.9600"><ele>230.0</ele><time>2026-01-01T08:25:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

@@ -17,7 +17,10 @@
         "issues": "https://github.com/hellworx/geodata/issues"
     },
     "require": {
-        "php": ">=8.0 <9.0"
+        "php": ">=8.0 <9.0",
+        "ext-json": "*",
+        "ext-xmlreader": "*",
+        "ext-xmlwriter": "*"
     },
     "require-dev": {
         "phpunit/phpunit": "^10.5 || ^11.5",
@@ -30,7 +33,10 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "Tests\\GeoData\\": "test/Tests/GeoData"
+            "Tests\\GeoData\\": "test/GeoData/Test"
         }
+    },
+    "suggest": {
+        "ext-zip": "Required for KMZ support (planned)"
     }
 }

@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "generator": "hellworx/geodata examples",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [19.9372, 50.0614, 219.0]
+      },
+      "properties": {
+        "name": "Main Square"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [19.9372, 50.0614],
+          [19.9400, 50.0620],
+          [19.9450, 50.0630],
+          [19.9500, 50.0640]
+        ]
+      },
+      "properties": {
+        "name": "Morning walk"
+      }
+    }
+  ]
+}

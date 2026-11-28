@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -48,6 +51,22 @@ jobs:
       - name: Run coverage
         run: make coverage
 
+  large:
+    name: Large GPX (100 MiB)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+      - name: Run large streaming test
+        run: make test-large
+
   php80:
     name: PHP 8.0 (runtime)
     runs-on: ubuntu-22.04
@@ -66,10 +85,15 @@ jobs:
         run: |
           php -r '
           require "vendor/autoload.php";
-          $geodata = new GeoData\GeoData();
-          if (!($geodata instanceof GeoData\GeoData)) {
-              fwrite(STDERR, "smoke failed\n");
+          $gpx = (new GeoData\GPX\Reader())->readString(
+              "<gpx version=\"1.1\" creator=\"smoke\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"/></gpx>"
+          );
+          if (count($gpx->getWaypoints()) !== 1) {
+              fwrite(STDERR, "GPX smoke failed\n");
               exit(1);
           }
+          (new GeoData\GPX\Writer())->writeString($gpx);
+          $geojson = (new GeoData\GeoJSON\Reader())->readString("{\"type\":\"Point\",\"coordinates\":[19,50]}");
+          (new GeoData\GeoJSON\Writer())->writeString($geojson);
           echo "PHP " . PHP_VERSION . " smoke OK\n";
           '
