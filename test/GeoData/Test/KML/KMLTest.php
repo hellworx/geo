@@ -21,6 +21,7 @@ use GeoData\Model\Kml\NetworkLink;
 use GeoData\Model\Kml\PhotoOverlay;
 use GeoData\Model\Kml\Placemark;
 use GeoData\Model\Kml\ScreenOverlay;
+use GeoData\Model\Kml\SoundCue;
 use GeoData\Model\Kml\Tour;
 use GeoData\Model\Presentation\BalloonStyle;
 use GeoData\Model\Presentation\Camera;
@@ -180,6 +181,13 @@ final class KMLTest extends TestCase
         $this->assertInstanceOf(Tour::class, $container->getTours()[0]);
         $this->assertSame('Tour', $container->getTours()[0]->getName());
         $this->assertCount(5, $container->getTours()[0]->getPlaylist()?->getPrimitives() ?? []);
+        $soundCue = $container->getTours()[0]->getPlaylist()?->getPrimitives()[4];
+        $this->assertInstanceOf(SoundCue::class, $soundCue);
+        $this->assertSame('sound.mp3', $soundCue->getHref());
+        $this->assertSame(2.0, $soundCue->getDelayedStart());
+        $flyTo = $container->getTours()[0]->getPlaylist()?->getPrimitives()[0];
+        $this->assertInstanceOf(\GeoData\Model\Kml\FlyTo::class, $flyTo);
+        $this->assertCount(1, $flyTo->getView()?->getViewerOptions()?->getOptions() ?? []);
     }
 
     public function testReadsPlacemarkGeometryCollection(): void
@@ -223,11 +231,267 @@ final class KMLTest extends TestCase
         $this->assertSame(45.0, $ground->getLatLonBox()?->getRotation());
 
         $this->assertInstanceOf(ScreenOverlay::class, $container->getFeatures()[2]);
+        $this->assertSame(10.0, $container->getFeatures()[2]->getScreenXY()?->getX());
+        $this->assertSame(10.0, $container->getFeatures()[2]->getScreenXY()?->getY());
         $this->assertSame('pixels', $container->getFeatures()[2]->getScreenXY()?->getXUnits());
+        $this->assertSame(0.5, $container->getFeatures()[2]->getRotationXY()?->getX());
 
         $this->assertInstanceOf(PhotoOverlay::class, $container->getFeatures()[3]);
         $this->assertSame('rectangle', $container->getFeatures()[3]->getShape());
         $this->assertSame(256, $container->getFeatures()[3]->getImagePyramid()?->getTileSize());
+    }
+
+    public function testReadsKml23CoreTourAndLatLonQuad(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Tour id="t">'
+            . '<name>T</name><Playlist><Wait><duration>1</duration></Wait></Playlist></Tour>'
+            . '<GroundOverlay><Icon><href>x.png</href></Icon><LatLonQuad>'
+            . '<coordinates>0,0 1,0 1,1 0,1</coordinates></LatLonQuad></GroundOverlay></Document></kml>'
+        );
+        $container = $document->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $tour = $container->getTours()[0];
+        $this->assertInstanceOf(Tour::class, $tour);
+        $this->assertSame('T', $tour->getName());
+        $overlay = $container->getFeatures()[0];
+        $this->assertInstanceOf(GroundOverlay::class, $overlay);
+        $this->assertNotNull($overlay->getLatLonQuad());
+    }
+
+    public function testForeignNamespaceDoesNotLeakIntoScreenOverlayFields(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:x="urn:x"><ScreenOverlay>'
+            . '<x:rotation>99</x:rotation><x:color>ff000000</x:color>'
+            . '<Icon><href>x.png</href></Icon></ScreenOverlay></kml>'
+        );
+        $overlay = $document->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(ScreenOverlay::class, $overlay);
+        $this->assertNull($overlay->getRotation());
+        $this->assertNull($overlay->getColor());
+        $written = $this->writer->writeString($document);
+        $this->assertStringContainsString('<x:rotation', $written);
+        $this->assertStringContainsString('99', $written);
+    }
+
+    public function testRejectsOutOfRangeKmlInteger(): void
+    {
+        $this->expectException(\GeoData\Exception\ParseException::class);
+        $this->expectExceptionMessage('outside the supported range');
+        $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Style>'
+            . '<ListStyle><maxSnippetLines>999999999999999999999999</maxSnippetLines></ListStyle>'
+            . '</Style></Document></kml>'
+        );
+    }
+
+    public function testOverlaySettersEnforceTheSameInvariantsAsConstructors(): void
+    {
+        $ground = new GroundOverlay();
+        $photo = new PhotoOverlay();
+        $cases = [
+            'drawOrder' => [fn () => $ground->setDrawOrder(-1), 'drawOrder'],
+            'altitude' => [fn () => $ground->setAltitude(INF), 'altitude'],
+            'altitudeMode' => [fn () => $ground->setAltitudeMode('wrong'), 'altitudeMode'],
+            'rotation' => [fn () => $photo->setRotation(INF), 'rotation'],
+            'shape' => [fn () => $photo->setShape('wrong'), 'shape'],
+        ];
+        foreach ($cases as $case => [$setter, $message]) {
+            try {
+                $setter();
+                $this->fail('the ' . $case . ' setter must validate');
+            } catch (\GeoData\Exception\InvalidArgumentException $exception) {
+                $this->assertStringContainsString($message, $exception->getMessage());
+            }
+        }
+    }
+
+    public function testRelaxedKmlValueRules(): void
+    {
+        $time = new \GeoData\Model\Presentation\KmlTime('2026-01-02T03:04:05');
+        $this->assertNotNull($time->getDateTime(), 'a timezone-less xsd:dateTime is valid');
+
+        $listStyle = new \GeoData\Model\Presentation\ListStyle(null, null, [], 5);
+        $this->assertSame(5, $listStyle->getMaxSnippetLines());
+
+        $itemIcon = new \GeoData\Model\Presentation\ItemIcon(
+            new \GeoData\Model\Presentation\Icon(new \GeoData\Model\Presentation\ResourceLink('x.png')),
+            ['open', 'closed']
+        );
+        $this->assertSame(['open', 'closed'], $itemIcon->getStates());
+
+        $pair = new \GeoData\Model\Presentation\Pair(null, '#style');
+        $this->assertSame('normal', $pair->getKey());
+    }
+
+    public function testReadsMultiStateItemIconAndOmittedPairKey(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Style id="s">'
+            . '<ListStyle><ItemIcon><state>open closed fetching0</state><href>x.png</href></ItemIcon>'
+            . '<maxSnippetLines>5</maxSnippetLines></ListStyle>'
+            . '</Style><StyleMap id="m"><Pair><styleUrl>#s</styleUrl></Pair></StyleMap></Document></kml>'
+        );
+        $container = $document->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $style = $container->getStyles()[0];
+        $this->assertInstanceOf(\GeoData\Model\Presentation\Style::class, $style);
+        $listStyle = null;
+        foreach ($style->getOperands() as $operand) {
+            if ($operand instanceof \GeoData\Model\Presentation\ListStyle) {
+                $listStyle = $operand;
+            }
+        }
+        $this->assertInstanceOf(\GeoData\Model\Presentation\ListStyle::class, $listStyle);
+        $this->assertSame(['open', 'closed', 'fetching0'], $listStyle->getItemIcons()[0]->getStates());
+        $this->assertSame(5, $listStyle->getMaxSnippetLines());
+        $styleMap = $container->getStyles()[1];
+        $this->assertInstanceOf(\GeoData\Model\Presentation\StyleMap::class, $styleMap);
+        $this->assertSame('normal', $styleMap->getPairs()[0]->getKey());
+
+        $written = $this->writer->writeString($document);
+        $this->assertStringContainsString('<state>open closed fetching0</state>', $written);
+    }
+
+    public function testReadsRootLevelTourAsAFeature(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">'
+            . '<gx:Tour id="root-tour"><name>Root</name><visibility>1</visibility>'
+            . '<gx:Playlist><gx:Wait id="wait-1"><gx:duration>3</gx:duration></gx:Wait></gx:Playlist>'
+            . '</gx:Tour></kml>'
+        );
+        $tour = $document->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(Tour::class, $tour);
+        $this->assertSame('Root', $tour->getName());
+        $this->assertTrue($tour->getVisibility());
+        $primitive = $tour->getPlaylist()?->getPrimitives()[0];
+        $this->assertInstanceOf(\GeoData\Model\Kml\Wait::class, $primitive);
+        $this->assertSame('wait-1', $primitive->getId());
+
+        $reparsed = $this->reader->readString($this->writer->writeString($document));
+        $tour = $reparsed->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(Tour::class, $tour);
+        $this->assertSame('wait-1', $tour->getPlaylist()?->getPrimitives()[0]->getId());
+    }
+
+    public function testPreservesLinkIdentity(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><NetworkLink><Link id="link-1" targetId="target-1">'
+            . '<href>https://example.com/x.kml</href></Link></NetworkLink></Document></kml>'
+        );
+        $container = $document->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $networkLink = $container->getFeatures()[0];
+        $this->assertInstanceOf(NetworkLink::class, $networkLink);
+        $this->assertSame('link-1', $networkLink->getLink()?->getId());
+        $this->assertSame('target-1', $networkLink->getLink()?->getTargetId());
+
+        $reparsed = $this->reader->readString($this->writer->writeString($document));
+        $container = $reparsed->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $networkLink = $container->getFeatures()[0];
+        $this->assertInstanceOf(NetworkLink::class, $networkLink);
+        $this->assertSame('link-1', $networkLink->getLink()?->getId());
+        $this->assertSame('target-1', $networkLink->getLink()?->getTargetId());
+    }
+
+    public function testPreservesMultipleInlineStyles(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark>'
+            . '<Style id="a"><IconStyle><scale>1</scale></IconStyle></Style>'
+            . '<Style id="b"><LabelStyle><scale>2</scale></LabelStyle></Style>'
+            . '<Point><coordinates>1,2</coordinates></Point></Placemark></kml>'
+        );
+        $placemark = $document->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(Placemark::class, $placemark);
+        $this->assertCount(2, $placemark->getStyles());
+
+        $written = $this->writer->writeString($document);
+        $reparsed = $this->reader->readString($written)->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(Placemark::class, $reparsed);
+        $this->assertCount(2, $reparsed->getStyles());
+    }
+
+    public function testPreservesForeignMarkupInsideRegionAndGeometry(): void
+    {
+        $xml = <<<'XML'
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:x="urn:x">
+  <Document>
+    <Placemark>
+      <Region>
+        <LatLonAltBox>
+          <north>10</north><south>-10</south><east>20</east><west>-20</west>
+          <x:boxExtra>box</x:boxExtra>
+        </LatLonAltBox>
+        <Lod><minLodPixels>128</minLodPixels><x:lodExtra/></Lod>
+        <x:regionExtra>region</x:regionExtra>
+      </Region>
+      <Polygon>
+        <outerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></outerBoundaryIs>
+        <x:polyExtra>poly</x:polyExtra>
+      </Polygon>
+    </Placemark>
+    <GroundOverlay>
+      <Icon><href>x.png</href></Icon>
+      <LatLonBox>
+        <north>1</north><south>0</south><east>1</east><west>0</west>
+        <x:boxExtra2>box2</x:boxExtra2>
+      </LatLonBox>
+    </GroundOverlay>
+  </Document>
+</kml>
+XML;
+
+        $document = $this->reader->readString($xml);
+        $written = $this->writer->writeString($document);
+
+        foreach (['x:boxExtra', 'x:lodExtra', 'x:regionExtra', 'x:polyExtra', 'x:boxExtra2'] as $needle) {
+            $this->assertStringContainsString('<' . $needle, $written, $needle . ' must survive');
+        }
+        $this->assertSame($written, $this->writer->writeString($this->reader->readString($written)));
+    }
+
+    public function testRejectsMultipleRootFeatures(): void
+    {
+        $xml = '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark/><Placemark/></kml>';
+        try {
+            $this->reader->readString($xml);
+            $this->fail('the reader must reject two root features');
+        } catch (\GeoData\Exception\ParseException $exception) {
+            $this->assertStringContainsString('at most one root feature', $exception->getMessage());
+        }
+
+        $placemark = new Placemark();
+        $document = new \GeoData\Model\Document();
+        $document->setKml(new \GeoData\Model\Kml\KmlRoot([$placemark, new Placemark()]));
+        $this->expectException(\GeoData\Exception\InvalidArgumentException::class);
+        $this->expectExceptionMessage('at most one root feature');
+        $this->writer->writeString($document);
+    }
+
+    public function testWritesLinkRefreshFieldsWithoutTheirModes(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><NetworkLink><Link>'
+            . '<href>https://example.com/x.kml</href>'
+            . '<refreshInterval>60</refreshInterval><viewRefreshTime>5</viewRefreshTime>'
+            . '</Link></NetworkLink></Document></kml>'
+        );
+
+        $written = $this->writer->writeString($document);
+
+        $this->assertStringContainsString('<refreshInterval>60.0</refreshInterval>', $written);
+        $this->assertStringContainsString('<viewRefreshTime>5.0</viewRefreshTime>', $written);
+        $container = $this->reader->readString($written)->getKml()->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $link = $container->getFeatures()[0];
+        $this->assertInstanceOf(NetworkLink::class, $link);
+        $this->assertSame(60.0, $link->getLink()?->getRefreshInterval());
+        $this->assertSame(5.0, $link->getLink()?->getViewRefreshTime());
     }
 
     public function testReadsNetworkLink(): void
@@ -842,14 +1106,16 @@ final class KMLTest extends TestCase
     <gx:Tour id="tour">
       <name>Tour</name>
       <description>Tour desc</description>
-      <gx:ViewerOptions>
-        <gx:option type="googleEarth" name="historicalImagery"><gx:value>1</gx:value></gx:option>
-      </gx:ViewerOptions>
       <gx:Playlist>
         <gx:FlyTo>
           <duration>5</duration>
           <flyToMode>smooth</flyToMode>
-          <Camera><longitude>1</longitude><latitude>2</latitude></Camera>
+          <Camera>
+            <gx:ViewerOptions>
+              <gx:option type="googleEarth" name="historicalImagery"><gx:value>1</gx:value></gx:option>
+            </gx:ViewerOptions>
+            <longitude>1</longitude><latitude>2</latitude>
+          </Camera>
         </gx:FlyTo>
         <gx:AnimatedUpdate>
           <duration>2</duration>
@@ -860,7 +1126,7 @@ final class KMLTest extends TestCase
         </gx:AnimatedUpdate>
         <gx:TourControl><playMode>pause</playMode></gx:TourControl>
         <gx:Wait><duration>3</duration></gx:Wait>
-        <gx:SoundCue><href>sound.mp3</href></gx:SoundCue>
+        <gx:SoundCue><href>sound.mp3</href><gx:delayedStart>2</gx:delayedStart></gx:SoundCue>
       </gx:Playlist>
     </gx:Tour>
     <x:docExtra xmlns:x="urn:unknown">extra</x:docExtra>

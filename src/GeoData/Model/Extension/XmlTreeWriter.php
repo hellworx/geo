@@ -12,17 +12,34 @@ use GeoData\Exception\InvalidArgumentException;
  */
 final class XmlTreeWriter
 {
+    /** Deepest accepted extension nesting. */
+    public const DEFAULT_MAX_DEPTH = 128;
+
+    /** Largest accepted extension bag, in characters of markup and content. */
+    public const DEFAULT_MAX_BYTES = 8388608;
+
     /** @var array<string, string> namespace URI to prefix */
     private array $prefixes;
 
     private int $counter = 0;
 
+    private int $maxDepth;
+
+    private int $maxBytes;
+
+    private int $bytes = 0;
+
     /**
      * @param array<string, string> $knownPrefixes namespace URI to preferred prefix
      */
-    public function __construct(array $knownPrefixes = [])
-    {
+    public function __construct(
+        array $knownPrefixes = [],
+        int $maxDepth = self::DEFAULT_MAX_DEPTH,
+        int $maxBytes = self::DEFAULT_MAX_BYTES
+    ) {
         $this->prefixes = $knownPrefixes;
+        $this->maxDepth = $maxDepth;
+        $this->maxBytes = $maxBytes;
     }
 
     /**
@@ -41,13 +58,16 @@ final class XmlTreeWriter
             return;
         }
 
+        $this->assertValidQName($wrapper, $fieldPrefix . ' wrapper name');
+        $this->bytes = 0;
+
         // Indentation would inject whitespace into mixed-content subtrees and
         // corrupt their semantic round-trip.
         $writer->setIndent(false);
         $writer->startElement($wrapper);
         foreach ($bag->all() as $element) {
             $declared = $inScope;
-            $this->writeElement($writer, $element, $declared, $fieldPrefix);
+            $this->writeElementAt($writer, $element, $declared, $fieldPrefix, 0);
         }
         $writer->endElement();
         $writer->setIndent(true);
@@ -58,7 +78,29 @@ final class XmlTreeWriter
      */
     public function writeElement(\XMLWriter $writer, XmlElement $element, array &$declared, string $fieldPrefix): void
     {
+        $this->bytes = 0;
+        $this->writeElementAt($writer, $element, $declared, $fieldPrefix, 0);
+    }
+
+    /**
+     * @param array<string, string> $declared prefix to namespace URI already declared
+     */
+    private function writeElementAt(
+        \XMLWriter $writer,
+        XmlElement $element,
+        array &$declared,
+        string $fieldPrefix,
+        int $depth
+    ): void {
+        if ($depth > $this->maxDepth) {
+            throw new InvalidArgumentException(
+                sprintf('Extension XML nesting exceeds the maximum depth of %d.', $this->maxDepth)
+            );
+        }
+
         $namespace = $element->getNamespace();
+        $this->assertValidElement($element, $fieldPrefix);
+        $this->count(strlen($namespace) + strlen($element->getLocalName()));
 
         /*
          * Resolve every prefix binding before writing: the declarations
@@ -151,28 +193,32 @@ final class XmlTreeWriter
         );
 
         foreach ($bindings as $prefix => $boundNamespace) {
+            $this->count(strlen($prefix) + strlen($boundNamespace) + 6);
             $writer->writeAttribute($prefix === '' ? 'xmlns' : 'xmlns:' . $prefix, $boundNamespace);
         }
 
         foreach ($element->getAttributes() as $index => $attribute) {
             $value = $attribute->getValue();
             $this->assertValidString($value, $fieldPrefix . ' attribute');
+            $value = $this->rewriteAttributeValue($attribute, $value, $remaps);
+            $this->count(strlen($attribute->getLocalName()) + strlen($value) + 4);
             if ($attribute->getNamespace() === null) {
-                $writer->writeAttribute($attribute->getLocalName(), $this->rewriteQNames($value, $remaps));
+                $writer->writeAttribute($attribute->getLocalName(), $value);
                 continue;
             }
             $writer->writeAttribute(
                 $attributePrefixes[$index] . ':' . $attribute->getLocalName(),
-                $this->rewriteQNames($value, $remaps)
+                $value
             );
         }
 
         foreach ($element->getChildren() as $child) {
             if ($child instanceof XmlElement) {
                 $childScope = $scope;
-                $this->writeElement($writer, $child, $childScope, $fieldPrefix);
+                $this->writeElementAt($writer, $child, $childScope, $fieldPrefix, $depth + 1);
             } else {
                 $this->assertValidString($child, $fieldPrefix . ' text');
+                $this->count(strlen($child));
                 $writer->text($child);
             }
         }
@@ -185,6 +231,7 @@ final class XmlTreeWriter
         if ($value === null) {
             return;
         }
+        $this->assertValidQName($element, $field . ' element name');
         $this->assertValidString($value, $field);
         $writer->writeElement($element, $value);
     }
@@ -197,8 +244,28 @@ final class XmlTreeWriter
         if ($value === null) {
             return;
         }
+        $this->assertValidQName($name, $field . ' attribute name');
         $this->assertValidString($value, $field);
         $writer->writeAttribute($name, $value);
+    }
+
+    /**
+     * Rewrites the value of the one attribute type whose content is defined as
+     * a QName, `xsi:type`. Every other attribute value is opaque data: a colon
+     * in a URL or in a plain note must not be treated as a prefix.
+     *
+     * @param array<string, string> $remaps old prefix to replacement prefix
+     */
+    private function rewriteAttributeValue(XmlAttribute $attribute, string $value, array $remaps): string
+    {
+        if (
+            $attribute->getNamespace() !== 'http://www.w3.org/2001/XMLSchema-instance'
+            || $attribute->getLocalName() !== 'type'
+        ) {
+            return $value;
+        }
+
+        return $this->rewriteQNames($value, $remaps);
     }
 
     /**
@@ -239,6 +306,81 @@ final class XmlTreeWriter
         $this->prefixes[$namespace] = $prefix;
 
         return $prefix;
+    }
+
+    private function count(int $characters): void
+    {
+        $this->bytes += $characters;
+        if ($this->bytes > $this->maxBytes) {
+            throw new InvalidArgumentException(
+                sprintf('Extension XML exceeds the maximum size of %d bytes.', $this->maxBytes)
+            );
+        }
+    }
+
+    private function assertValidElement(XmlElement $element, string $fieldPrefix): void
+    {
+        $prefix = $element->getPrefix();
+        if ($prefix !== null) {
+            $this->assertValidName($prefix, $fieldPrefix . ' prefix');
+        }
+        $this->assertValidName($element->getLocalName(), $fieldPrefix . ' element name');
+        if ($element->getNamespace() !== '') {
+            $this->assertValidNamespace($element->getNamespace(), $fieldPrefix . ' namespace');
+        }
+
+        foreach ($element->getNamespaces() as $recordedPrefix => $recordedNamespace) {
+            if ($recordedPrefix !== '') {
+                $this->assertValidName($recordedPrefix, $fieldPrefix . ' namespace prefix');
+            }
+            if ($recordedNamespace !== '') {
+                $this->assertValidNamespace($recordedNamespace, $fieldPrefix . ' namespace');
+            }
+        }
+
+        foreach ($element->getAttributes() as $attribute) {
+            $attributePrefix = $attribute->getPrefix();
+            if ($attributePrefix !== null) {
+                $this->assertValidName($attributePrefix, $fieldPrefix . ' attribute prefix');
+            }
+            $this->assertValidName($attribute->getLocalName(), $fieldPrefix . ' attribute name');
+            if ($attribute->getNamespace() !== null) {
+                $this->assertValidNamespace($attribute->getNamespace(), $fieldPrefix . ' attribute namespace');
+            }
+        }
+    }
+
+    /**
+     * A QName is one optional NCName prefix followed by an NCName, separated by
+     * a single colon.
+     */
+    private function assertValidQName(string $name, string $field): void
+    {
+        $parts = explode(':', $name);
+        if (count($parts) > 2) {
+            throw new InvalidArgumentException(sprintf('%s "%s" is not a valid XML QName.', $field, $name));
+        }
+        foreach ($parts as $part) {
+            $this->assertValidName($part, $field);
+        }
+    }
+
+    private function assertValidName(string $name, string $field): void
+    {
+        if (preg_match('/^[_\p{L}][-.\p{L}\p{N}\p{M}\x{B7}]*$/u', $name) !== 1) {
+            throw new InvalidArgumentException(sprintf('%s "%s" is not a valid XML name.', $field, $name));
+        }
+    }
+
+    private function assertValidNamespace(string $uri, string $field): void
+    {
+        if ($uri === '') {
+            throw new InvalidArgumentException(sprintf('%s must not be empty.', $field));
+        }
+        $this->assertValidString($uri, $field);
+        if (preg_match('/\s/u', $uri) === 1) {
+            throw new InvalidArgumentException(sprintf('%s "%s" must not contain whitespace.', $field, $uri));
+        }
     }
 
     private function assertValidString(string $value, string $field): void

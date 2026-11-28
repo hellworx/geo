@@ -3,6 +3,7 @@
 namespace GeoData\Model\Presentation;
 
 use GeoData\Model\Extension\ExtensionBag;
+use GeoData\Model\Kml\ViewerOptions;
 
 /**
  * Base for KML AbstractView: Camera and LookAt.
@@ -13,6 +14,7 @@ abstract class AbstractView
     public const ELEMENT_LOOKAT = 'LookAt';
 
     private ?TimePrimitive $timePrimitive;
+    private ?ViewerOptions $viewerOptions;
     private ?string $id;
     private ?string $targetId;
     private ExtensionBag $unknown;
@@ -20,6 +22,7 @@ abstract class AbstractView
     protected function __construct(?TimePrimitive $timePrimitive)
     {
         $this->timePrimitive = $timePrimitive;
+        $this->viewerOptions = null;
         $this->id = null;
         $this->targetId = null;
         $this->unknown = new ExtensionBag();
@@ -28,6 +31,16 @@ abstract class AbstractView
     public function getTimePrimitive(): ?TimePrimitive
     {
         return $this->timePrimitive;
+    }
+
+    public function getViewerOptions(): ?ViewerOptions
+    {
+        return $this->viewerOptions;
+    }
+
+    public function setViewerOptions(?ViewerOptions $viewerOptions): void
+    {
+        $this->viewerOptions = $viewerOptions;
     }
 
     public function getId(): ?string

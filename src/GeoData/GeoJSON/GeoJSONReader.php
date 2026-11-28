@@ -162,9 +162,9 @@ final class GeoJSONReader implements ReaderInterface
         $geometry = match ($type) {
             'Point' => $this->parsePointGeometry($object),
             'MultiPoint' => new MultiPoint($this->parsePositions($this->requireCoordinates($object))),
-            'LineString' => new LineString($this->parsePositions($this->requireCoordinates($object))),
+            'LineString' => new LineString($this->parseLine($this->requireCoordinates($object), true)),
             'MultiLineString' => new MultiLineString($this->parseLines($this->requireCoordinates($object))),
-            'Polygon' => new Polygon($this->parseRings($this->requireCoordinates($object))),
+            'Polygon' => new Polygon($this->parseRings($this->requireCoordinates($object), 'Polygon', true)),
             'MultiPolygon' => new MultiPolygon($this->parsePolygons($this->requireCoordinates($object))),
             'GeometryCollection' => new GeometryCollection($this->parseGeometries($object)),
             default => throw new ParseException(sprintf('Unsupported GeoJSON geometry type "%s".', $type)),
@@ -235,6 +235,25 @@ final class GeoJSONReader implements ReaderInterface
     }
 
     /**
+     * @return list<Position>
+     */
+    private function parseLine(mixed $coordinates, bool $allowEmpty): array
+    {
+        $positions = $this->parsePositions($coordinates);
+        if ($positions === []) {
+            if ($allowEmpty) {
+                return [];
+            }
+            throw new ParseException('A GeoJSON LineString must not be empty.');
+        }
+        if (count($positions) < 2) {
+            throw new ParseException('A GeoJSON LineString needs at least two positions.');
+        }
+
+        return $positions;
+    }
+
+    /**
      * @return list<LineString>
      */
     private function parseLines(mixed $coordinates): array
@@ -242,18 +261,42 @@ final class GeoJSONReader implements ReaderInterface
         if (!is_array($coordinates)) {
             throw new ParseException('Coordinates must be an array.');
         }
-        return array_map(fn ($line) => new LineString($this->parsePositions($line)), $coordinates);
+        return array_map(fn ($line) => new LineString($this->parseLine($line, false)), $coordinates);
     }
 
     /**
      * @return list<LinearRing>
      */
-    private function parseRings(mixed $coordinates): array
+    private function parseRings(mixed $coordinates, string $context, bool $allowEmptyList): array
     {
         if (!is_array($coordinates)) {
             throw new ParseException('Coordinates must be an array.');
         }
-        return array_map(fn ($ring) => new LinearRing($this->parsePositions($ring)), $coordinates);
+        if ($coordinates === []) {
+            if ($allowEmptyList) {
+                return [];
+            }
+            throw new ParseException(sprintf('A GeoJSON %s needs at least one ring.', $context));
+        }
+
+        return array_map(fn ($ring) => $this->parseRing($ring), $coordinates);
+    }
+
+    private function parseRing(mixed $coordinates): LinearRing
+    {
+        $positions = $this->parsePositions($coordinates);
+        if ($positions === []) {
+            throw new ParseException('A GeoJSON linear ring must not be empty.');
+        }
+        if (count($positions) < 4) {
+            throw new ParseException('A GeoJSON linear ring needs at least four positions.');
+        }
+        $ring = new LinearRing($positions);
+        if (!$ring->isClosed()) {
+            throw new ParseException('A GeoJSON linear ring must be closed.');
+        }
+
+        return $ring;
     }
 
     /**
@@ -264,7 +307,10 @@ final class GeoJSONReader implements ReaderInterface
         if (!is_array($coordinates)) {
             throw new ParseException('Coordinates must be an array.');
         }
-        return array_map(fn ($polygon) => new Polygon($this->parseRings($polygon)), $coordinates);
+        return array_map(
+            fn ($polygon) => new Polygon($this->parseRings($polygon, 'Polygon inside a MultiPolygon', false)),
+            $coordinates
+        );
     }
 
     private function requireCoordinates(\stdClass $object): mixed

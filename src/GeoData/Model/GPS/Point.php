@@ -68,6 +68,7 @@ abstract class Point
 
     public function setTimeString(?string $timeString): void
     {
+        GpxTimeString::assert($timeString);
         $this->timeString = $timeString;
     }
 

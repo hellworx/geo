@@ -9,6 +9,8 @@ use GeoData\Exception\InvalidArgumentException;
  */
 final class GxSimpleArrayData
 {
+    use \GeoData\Model\Extension\UnknownChildren;
+
     private string $name;
     /** @var list<string> */
     private array $values;

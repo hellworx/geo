@@ -2,7 +2,6 @@
 
 namespace Tests\GeoData\Symmetry;
 
-use GeoData\Exception\InvalidArgumentException;
 use GeoData\Exception\ParseException;
 use GeoData\GeoJSON\GeoJSONReader;
 use GeoData\GeoJSON\GeoJSONWriter;
@@ -14,6 +13,7 @@ use GeoData\KMZ\KMZReader;
 use GeoData\KMZ\KMZWriter;
 use GeoData\Model\Document;
 use GeoData\Model\Presentation\KmlTime;
+use GeoData\Model\Presentation\TimeSpan;
 use GeoData\Model\Presentation\TimeStamp;
 use PHPUnit\Framework\TestCase;
 
@@ -102,37 +102,30 @@ final class RoundTripTest extends TestCase
     }
 
     /**
-     * Ledger: the GeoJSON reader accepts what its writer rejects. Fixing
-     * P0-1.5 makes one of the two sides change and this test fail.
+     * Reader and writer agree on structural validity (P0-1.5): the reader now
+     * rejects the same one-point lines and short rings the writer refuses.
      */
-    public function testGeoJsonReaderAndWriterAreAsymmetricToday(): void
+    public function testGeoJsonReaderAndWriterRejectTheSameInvalidStructures(): void
     {
-        $hint = 'P0-1.5 changed reader or writer validation: the two now disagree differently (or agree), '
-            . 'so update this test and temp/Improvements.md.';
-
-        $line = (new GeoJSONReader())->readString('{"type":"LineString","coordinates":[[1,2]]}');
-        $ring = (new GeoJSONReader())->readString('{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1]]]}');
-
         $cases = [
-            'one-point LineString' => [$line, 'needs at least two positions'],
-            'three-position ring' => [$ring, 'needs at least four positions'],
+            'one-point LineString' => '{"type":"LineString","coordinates":[[1,2]]}',
+            'three-position ring' => '{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1]]]}',
         ];
-        foreach ($cases as $name => [$document, $expected]) {
+        foreach ($cases as $name => $json) {
             try {
-                (new GeoJSONWriter())->writeString($document);
-                $this->fail($hint . ' (' . $name . ' is now writable)');
-            } catch (InvalidArgumentException $exception) {
-                $this->assertStringContainsString($expected, $exception->getMessage(), $hint);
+                (new GeoJSONReader())->readString($json);
+                $this->fail('the reader accepted a ' . $name);
+            } catch (ParseException $exception) {
+                $this->assertStringContainsString('GeoJSON', $exception->getMessage());
             }
         }
     }
 
     /**
-     * Ledger: the writer emits core-namespace children inside gx time
-     * primitives (P0-2.2), which its own reader rejects. Fixing the reader to
-     * accept them makes this test fail with the hint.
+     * gx time primitives keep KML-namespaced children, which the reader now
+     * accepts (P0-2.2), so writer output can always be read back.
      */
-    public function testGxTimeStampWrittenByTheLibraryCannotBeReReadToday(): void
+    public function testGxTimePrimitivesWrittenByTheLibraryCanBeReRead(): void
     {
         $document = (new KMLReader())->readString(
             '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><Point><coordinates>1,2</coordinates></Point></Placemark></kml>'
@@ -143,13 +136,22 @@ final class RoundTripTest extends TestCase
 
         $written = (new KMLWriter())->writeString($document);
         $this->assertStringContainsString('<gx:TimeStamp>', $written);
+        $reparsed = (new KMLReader())->readString($written);
+        $primitive = $reparsed->getKml()->getFeatures()[0]->getTimePrimitive();
+        $this->assertInstanceOf(TimeStamp::class, $primitive);
+        $this->assertSame(TimeStamp::NS_GX, $primitive->getNamespace());
+        $this->assertSame('2026-01-02T03:04:05Z', $primitive->getWhen()->getText());
 
-        try {
-            (new KMLReader())->readString($written);
-            $this->fail('P0-2.2 fixed: gx time primitives re-read, so assert the round-trip instead of the failure.');
-        } catch (ParseException $exception) {
-            $this->assertStringContainsString('when', $exception->getMessage());
-        }
+        $placemark->setTimePrimitive(new TimeSpan(
+            new KmlTime('2026-01-02T03:04:05Z'),
+            new KmlTime('2026-01-02T04:05:06Z'),
+            TimeSpan::NS_GX
+        ));
+        $span = (new KMLReader())->readString((new KMLWriter())->writeString($document))
+            ->getKml()->getFeatures()[0]->getTimePrimitive();
+        $this->assertInstanceOf(TimeSpan::class, $span);
+        $this->assertSame('2026-01-02T03:04:05Z', $span->getBegin()?->getText());
+        $this->assertSame('2026-01-02T04:05:06Z', $span->getEnd()?->getText());
     }
 
     private static function fixture(string $name): string

@@ -9,6 +9,8 @@ use GeoData\Exception\InvalidArgumentException;
  */
 final class Lod
 {
+    use \GeoData\Model\Extension\UnknownChildren;
+
     private float $minLodPixels;
     private float $maxLodPixels;
     private float $minFadeExtent;

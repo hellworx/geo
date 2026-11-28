@@ -686,10 +686,10 @@ final class GPXReader implements ReaderInterface
         }
 
         if (
-            $values['minlon'] <= -180.0 || $values['minlon'] >= 180.0
-            || $values['maxlon'] <= -180.0 || $values['maxlon'] >= 180.0
+            $values['minlon'] < -180.0 || $values['minlon'] >= 180.0
+            || $values['maxlon'] < -180.0 || $values['maxlon'] >= 180.0
         ) {
-            throw new ParseException('GPX bounds longitudes must be greater than -180 and less than 180 degrees.');
+            throw new ParseException('GPX bounds longitudes must be in the range [-180, 180) degrees.');
         }
         try {
             return new Bounds($values['minlat'], $values['minlon'], $values['maxlat'], $values['maxlon']);
@@ -707,8 +707,8 @@ final class GPXReader implements ReaderInterface
     {
         $latitude = $this->requiredFloatAttribute($reader, 'lat');
         $longitude = $this->requiredFloatAttribute($reader, 'lon');
-        if ($longitude <= -180.0 || $longitude >= 180.0) {
-            throw new ParseException('GPX longitude must be greater than -180 and less than 180 degrees.');
+        if ($longitude < -180.0 || $longitude >= 180.0) {
+            throw new ParseException('GPX longitude must be in the range [-180, 180) degrees.');
         }
         try {
             $point = $factory(new Position($longitude, $latitude));

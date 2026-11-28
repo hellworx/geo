@@ -9,6 +9,8 @@ use GeoData\Model\Kml\AbstractObject;
  */
 final class Schema extends AbstractObject
 {
+    use \GeoData\Model\Extension\UnknownChildren;
+
     private ?string $name;
     /** @var list<SimpleField> */
     private array $fields;

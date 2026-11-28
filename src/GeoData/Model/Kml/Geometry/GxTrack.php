@@ -26,6 +26,8 @@ final class GxTrack extends AbstractGeometry
     private ?ExtendedData $extendedData;
     private ?Model $model;
     private ?string $altitudeMode;
+    private ?bool $extrude;
+    private ?bool $tessellate;
 
     /**
      * @param array<int, KmlTime> $whens
@@ -40,7 +42,9 @@ final class GxTrack extends AbstractGeometry
         ?Model $model = null,
         ?string $altitudeMode = null,
         ?string $id = null,
-        ?string $targetId = null
+        ?string $targetId = null,
+        ?bool $extrude = null,
+        ?bool $tessellate = null
     ) {
         parent::__construct($id, $targetId);
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
@@ -56,6 +60,8 @@ final class GxTrack extends AbstractGeometry
         $this->extendedData = $extendedData;
         $this->model = $model;
         $this->altitudeMode = $altitudeMode;
+        $this->extrude = $extrude;
+        $this->tessellate = $tessellate;
     }
 
     /**
@@ -100,5 +106,15 @@ final class GxTrack extends AbstractGeometry
     public function getAltitudeModeNamespace(): string
     {
         return TimeStamp::NS_GX;
+    }
+
+    public function getExtrude(): ?bool
+    {
+        return $this->extrude;
+    }
+
+    public function getTessellate(): ?bool
+    {
+        return $this->tessellate;
     }
 }

@@ -12,6 +12,8 @@ abstract class TourPrimitive
     use \GeoData\Model\Extension\UnknownChildren;
 
     private ?float $duration;
+    private ?string $id = null;
+    private ?string $targetId = null;
 
     protected function __construct(?float $duration = null)
     {
@@ -24,6 +26,26 @@ abstract class TourPrimitive
     public function getDuration(): ?float
     {
         return $this->duration;
+    }
+
+    public function getId(): ?string
+    {
+        return $this->id;
+    }
+
+    public function setId(?string $id): void
+    {
+        $this->id = $id;
+    }
+
+    public function getTargetId(): ?string
+    {
+        return $this->targetId;
+    }
+
+    public function setTargetId(?string $targetId): void
+    {
+        $this->targetId = $targetId;
     }
 
     abstract public function getElementName(): string;

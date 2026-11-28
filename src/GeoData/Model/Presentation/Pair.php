@@ -19,10 +19,10 @@ final class Pair
     private ?StyleSelector $styleSelector;
     private ExtensionBag $unknown;
 
-    public function __construct(string $key, ?string $styleUrl = null, ?StyleSelector $styleSelector = null)
+    public function __construct(?string $key = null, ?string $styleUrl = null, ?StyleSelector $styleSelector = null)
     {
-        if (trim($key) === '') {
-            throw new InvalidArgumentException('A KML StyleMap Pair requires a key.');
+        if ($key === null || trim($key) === '') {
+            $key = self::KEY_NORMAL;
         }
         if ($styleUrl !== null && $styleSelector !== null) {
             throw new InvalidArgumentException('A KML StyleMap Pair must not both reference and embed a style.');

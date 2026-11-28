@@ -94,6 +94,9 @@ final class GroundOverlay extends AbstractFeature
 
     public function setDrawOrder(?int $drawOrder): void
     {
+        if ($drawOrder !== null && $drawOrder < 0) {
+            throw new InvalidArgumentException('KML GroundOverlay drawOrder must not be negative.');
+        }
         $this->drawOrder = $drawOrder;
     }
 
@@ -104,11 +107,17 @@ final class GroundOverlay extends AbstractFeature
 
     public function setAltitude(?float $altitude): void
     {
+        if ($altitude !== null && !is_finite($altitude)) {
+            throw new InvalidArgumentException('KML GroundOverlay altitude must be finite.');
+        }
         $this->altitude = $altitude;
     }
 
     public function setAltitudeMode(?string $altitudeMode): void
     {
+        if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
+            throw new InvalidArgumentException('Invalid KML GroundOverlay altitudeMode.');
+        }
         $this->altitudeMode = $altitudeMode;
     }
 

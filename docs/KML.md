@@ -35,7 +35,10 @@ KML has its own geometry classes, because KML adds `extrude`, `tessellate` and
 Anything not modelled is kept as generic XML instead of being dropped:
 
 - Unmodelled child markup goes into the owning object's `getUnknown()` bag and
-  is written back.
+  is written back, including inside `Region`, `LatLonAltBox`, `Lod`,
+  `LatLonBox`, `Schema`, `Playlist` and tour primitives. KML only permits
+  foreign elements under `ExtendedData`; preservation elsewhere is a deliberate
+  deviation from the schema.
 - Atom `author`/`link` and xAL `AddressDetails` stay generic `XmlElement`
   subtrees.
 - `description`, `BalloonStyle.text`, `linkSnippet` and tour descriptions are
@@ -49,11 +52,12 @@ Anything not modelled is kept as generic XML instead of being dropped:
 - `Presentation\Color` keeps the source `aabbggrr` digit order and offers
   channel accessors plus `Color::fromRgba()`. A six-digit web colour is
   accepted and written as the opaque `aabbggrr` equivalent.
-- KML 2.3 core-namespace `Track`, `MultiTrack`, `coord`, `angles` and
-  `SimpleArrayData` are read into the same models as their gx spellings and
-  written back with the `gx` prefix.
+- KML 2.3 core-namespace `Track`, `MultiTrack`, `coord`, `angles`,
+  `SimpleArrayData`, `Tour` and `LatLonQuad` are read into the same models as
+  their gx spellings and written back with the `gx` prefix.
 - Partial dates (`yyyy`, `yyyy-mm`, `yyyy-mm-dd`) are preserved verbatim by
-  `Presentation\KmlTime`; only complete timestamps expose `DateTimeImmutable`.
+  `Presentation\KmlTime`; complete timestamps expose `DateTimeImmutable` and
+  may omit the timezone (interpreted as UTC, as `xsd:dateTime` allows).
 - `gx:Track` keeps `when`, `gx:coord`, `gx:angles` and schema arrays as parallel
   lists, exposed by `getWhens()`, `getCoords()`, `getAngles()` and
   `getExtendedData()`.

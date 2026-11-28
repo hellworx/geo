@@ -37,6 +37,8 @@ final class ResourceLink
     private ?int $gxY;
     private ?int $gxW;
     private ?int $gxH;
+    private ?string $id;
+    private ?string $targetId;
     private ExtensionBag $unknown;
 
     public function __construct(
@@ -51,7 +53,9 @@ final class ResourceLink
         ?int $gxX = null,
         ?int $gxY = null,
         ?int $gxW = null,
-        ?int $gxH = null
+        ?int $gxH = null,
+        ?string $id = null,
+        ?string $targetId = null
     ) {
         if ($refreshMode !== null && !in_array(
             $refreshMode,
@@ -99,6 +103,8 @@ final class ResourceLink
         $this->gxY = $gxY;
         $this->gxW = $gxW;
         $this->gxH = $gxH;
+        $this->id = $id;
+        $this->targetId = $targetId;
         $this->unknown = new ExtensionBag();
     }
 
@@ -160,6 +166,16 @@ final class ResourceLink
     public function getGxH(): ?int
     {
         return $this->gxH;
+    }
+
+    public function getId(): ?string
+    {
+        return $this->id;
+    }
+
+    public function getTargetId(): ?string
+    {
+        return $this->targetId;
     }
 
     public function getUnknown(): ExtensionBag

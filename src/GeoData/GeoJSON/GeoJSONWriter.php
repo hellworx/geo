@@ -35,16 +35,30 @@ final class GeoJSONWriter implements WriterInterface
 
     public function writeFile(Document $document, string $path): void
     {
-        if ($this->rootType($document) !== 'FeatureCollection') {
-            $json = $this->writeString($document);
-            $written = file_put_contents($path, $json);
-            if ($written === false || $written !== strlen($json)) {
-                throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+        // Write a sibling first and rename on success, so a validation or I/O
+        // failure never truncates an existing destination.
+        $temporary = $path . '.tmp.' . uniqid('', true);
+        try {
+            $this->writeFileTo($document, $temporary);
+            if (!@rename($temporary, $path)) {
+                throw new RuntimeException(sprintf('Unable to replace GeoJSON file "%s".', $path));
             }
+        } catch (\Throwable $exception) {
+            if (@is_file($temporary)) {
+                @unlink($temporary);
+            }
+            throw $exception;
+        }
+    }
+
+    private function writeFileTo(Document $document, string $path): void
+    {
+        if ($this->rootType($document) !== 'FeatureCollection') {
+            $this->writeHandle($path, $this->writeString($document));
             return;
         }
 
-        $handle = fopen($path, 'wb');
+        $handle = @fopen($path, 'wb');
         if ($handle === false) {
             throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
         }
@@ -55,13 +69,13 @@ final class GeoJSONWriter implements WriterInterface
             $bbox = $document->getBoundingBox();
             if ($bbox !== null) {
                 $this->assertFeatureCollectionBbox($bbox, $document);
-                $head[] = '"bbox":' . json_encode($bbox->toArray(), self::JSON_FLAGS);
+                $head[] = '"bbox":' . $this->encode($bbox->toArray(), 'FeatureCollection bbox');
             }
             $this->write($handle, '{' . implode(',', $head) . ',"features":[', $path);
 
             $first = true;
             foreach ($document->getFeatures() as $feature) {
-                $encoded = json_encode($this->featureToObject($feature), self::JSON_FLAGS);
+                $encoded = $this->encode($this->featureToObject($feature), 'Feature');
                 $this->write($handle, $first ? "\n" . $encoded : ",\n" . $encoded, $path);
                 $first = false;
             }
@@ -73,14 +87,15 @@ final class GeoJSONWriter implements WriterInterface
                 }
                 $this->write(
                     $handle,
-                    ',' . json_encode((string) $name, self::JSON_FLAGS) . ':' . json_encode($value, self::JSON_FLAGS),
+                    ',' . $this->encode((string) $name, 'foreign member name')
+                    . ':' . $this->encode($value, 'foreign member "' . $name . '"'),
                     $path
                 );
             }
             $this->write($handle, "}\n", $path);
             $completed = true;
         } finally {
-            $closed = fclose($handle);
+            $closed = @fclose($handle);
             if ($completed && !$closed) {
                 throw new RuntimeException(sprintf('Unable to close GeoJSON file "%s".', $path));
             }
@@ -122,7 +137,7 @@ final class GeoJSONWriter implements WriterInterface
             $this->applyForeignMembers($object, $document->getForeignMembers(), $reserved);
         }
 
-        return json_encode($object, self::JSON_FLAGS) . "\n";
+        return $this->encode($object, 'GeoJSON document') . "\n";
     }
 
     private function rootType(Document $document): string
@@ -193,24 +208,24 @@ final class GeoJSONWriter implements WriterInterface
         } elseif ($geometry instanceof MultiPoint) {
             $object->coordinates = $this->positionsToArrays($geometry->getPositions());
         } elseif ($geometry instanceof LinearRing) {
-            $this->assertRing($geometry);
+            $this->assertRing($geometry, true);
             $object->type = 'LineString';
             $object->coordinates = $this->positionsToArrays($geometry->getPositions());
         } elseif ($geometry instanceof LineString) {
-            $this->assertLineString($geometry);
+            $this->assertLineString($geometry, true);
             $object->coordinates = $this->positionsToArrays($geometry->getPositions());
         } elseif ($geometry instanceof MultiLineString) {
             $object->coordinates = [];
             foreach ($geometry->getLineStrings() as $line) {
-                $this->assertLineString($line);
+                $this->assertLineString($line, false);
                 $object->coordinates[] = $this->positionsToArrays($line->getPositions());
             }
         } elseif ($geometry instanceof Polygon) {
-            $object->coordinates = $this->ringsToArrays($geometry->getRings());
+            $object->coordinates = $this->ringsToArrays($geometry->getRings(), true);
         } elseif ($geometry instanceof MultiPolygon) {
             $object->coordinates = [];
             foreach ($geometry->getPolygons() as $polygon) {
-                $object->coordinates[] = $this->ringsToArrays($polygon->getRings());
+                $object->coordinates[] = $this->ringsToArrays($polygon->getRings(), false);
             }
         } elseif ($geometry instanceof GeometryCollection) {
             $object->geometries = [];
@@ -250,13 +265,23 @@ final class GeoJSONWriter implements WriterInterface
 
     /**
      * @param list<LinearRing> $rings
+     * @param bool $allowEmpty true only for a Polygon whose whole coordinate
+     *     array is empty; an empty ring or an empty ring list inside a
+     *     MultiPolygon polygon is invalid
      * @return list<array<int, array<int, float>>>
      */
-    private function ringsToArrays(array $rings): array
+    private function ringsToArrays(array $rings, bool $allowEmpty): array
     {
+        if ($rings === []) {
+            if ($allowEmpty) {
+                return [];
+            }
+            throw new InvalidArgumentException('A GeoJSON Polygon needs at least one ring.');
+        }
+
         $arrays = [];
         foreach ($rings as $index => $ring) {
-            $this->assertRing($ring);
+            $this->assertRing($ring, false);
             $positions = $ring->getPositions();
             if ($positions !== [] && $this->isCounterClockwise($ring) !== ($index === 0)) {
                 $positions = array_reverse($positions);
@@ -266,17 +291,26 @@ final class GeoJSONWriter implements WriterInterface
         return $arrays;
     }
 
-    private function assertLineString(LineString $line): void
+    private function assertLineString(LineString $line, bool $allowEmpty): void
     {
-        if ($line->count() !== 0 && $line->count() < 2) {
+        if ($line->count() === 0) {
+            if ($allowEmpty) {
+                return;
+            }
+            throw new InvalidArgumentException('A GeoJSON LineString must not be empty.');
+        }
+        if ($line->count() < 2) {
             throw new InvalidArgumentException('A GeoJSON LineString needs at least two positions.');
         }
     }
 
-    private function assertRing(LinearRing $ring): void
+    private function assertRing(LinearRing $ring, bool $allowEmpty): void
     {
         if ($ring->count() === 0) {
-            return;
+            if ($allowEmpty) {
+                return;
+            }
+            throw new InvalidArgumentException('A GeoJSON linear ring must not be empty.');
         }
         if ($ring->count() < 4) {
             throw new InvalidArgumentException('A GeoJSON linear ring needs at least four positions.');
@@ -405,13 +439,60 @@ final class GeoJSONWriter implements WriterInterface
     }
 
     /**
+     * Writes a complete string to a new file, checking every partial write and
+     * the final close.
+     */
+    private function writeHandle(string $path, string $contents): void
+    {
+        $handle = @fopen($path, 'wb');
+        if ($handle === false) {
+            throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+        }
+
+        $completed = false;
+        try {
+            $this->write($handle, $contents, $path);
+            $completed = true;
+        } finally {
+            if ($completed && !@fclose($handle)) {
+                throw new RuntimeException(sprintf('Unable to close GeoJSON file "%s".', $path));
+            }
+            if (!$completed) {
+                @fclose($handle);
+            }
+        }
+    }
+
+    /**
      * @param resource $handle
      */
     private function write($handle, string $contents, string $path): void
     {
-        $written = fwrite($handle, $contents);
-        if ($written === false || $written !== strlen($contents)) {
-            throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+        $length = strlen($contents);
+        $offset = 0;
+        while ($offset < $length) {
+            $written = @fwrite($handle, substr($contents, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+            }
+            $offset += $written;
+        }
+    }
+
+    /**
+     * Encodes with the writer flags, turning the native JSON exception into
+     * the library's input-data exception.
+     */
+    private function encode(mixed $value, string $context): string
+    {
+        try {
+            return json_encode($value, self::JSON_FLAGS);
+        } catch (\JsonException $exception) {
+            throw new InvalidArgumentException(
+                sprintf('Unable to encode GeoJSON %s: %s', $context, $exception->getMessage()),
+                0,
+                $exception
+            );
         }
     }
 

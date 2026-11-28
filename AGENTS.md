@@ -126,6 +126,7 @@ local only. `composer.lock` is not committed, so CI installs with
 - Known defects that the suite must keep visible are pinned as a **ledger**: a
   test asserts the current wrong behaviour with the id of its plan item, so the
   test fails as soon as the defect is fixed and the entry must be promoted or
-  deleted. `SchemaValidationTest`, `RoundTripTest` and `WriterFaultTest` each
-  have one. Test helpers live in `test/GeoData/Test/Support/` (non-`Test.php`
-  suffix so PHPUnit does not collect them).
+  deleted. `RoundTripTest` and `WriterFaultTest` each have one; the KML writer
+  ordering ledger is gone now that its entries moved into the valid fixtures.
+  Test helpers live in `test/GeoData/Test/Support/` (non-`Test.php` suffix so
+  PHPUnit does not collect them).

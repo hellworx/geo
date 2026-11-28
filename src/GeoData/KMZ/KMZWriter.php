@@ -63,7 +63,7 @@ final class KMZWriter implements WriterInterface
         }
 
         if (!$archive->close() && $failure === null) {
-            $failure = new \RuntimeException(sprintf('Unable to finalize KMZ archive "%s".', $path));
+            $failure = new RuntimeException(sprintf('Unable to finalize KMZ archive "%s".', $path));
         }
         if ($failure !== null) {
             throw $failure;

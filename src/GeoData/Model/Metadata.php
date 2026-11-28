@@ -3,6 +3,7 @@
 namespace GeoData\Model;
 
 use GeoData\Model\Extension\ExtensionBag;
+use GeoData\Model\GPS\GpxTimeString;
 
 final class Metadata
 {
@@ -94,6 +95,7 @@ final class Metadata
 
     public function setTimeString(?string $timeString): void
     {
+        GpxTimeString::assert($timeString);
         $this->timeString = $timeString;
     }
 

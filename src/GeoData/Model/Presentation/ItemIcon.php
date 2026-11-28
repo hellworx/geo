@@ -19,32 +19,49 @@ final class ItemIcon
 
     private ?string $state;
     private Icon $icon;
+    /** @var list<string> */
+    private array $states;
 
-    public function __construct(Icon $icon, ?string $state = null)
+    /**
+     * @param string|array<int, string>|null $state one state or a KML state list
+     */
+    public function __construct(Icon $icon, string|array|null $state = null)
     {
-        if ($state !== null && !in_array(
-            $state,
-            [
-                self::STATE_OPEN,
-                self::STATE_CLOSED,
-                self::STATE_ERROR,
-                self::STATE_FETCHING,
-                self::STATE_FETCHING0,
-                self::STATE_FETCHING1,
-                self::STATE_FETCHING2,
-            ],
-            true
-        )) {
-            throw new InvalidArgumentException(sprintf('Invalid KML ItemIcon state "%s".', $state));
+        $states = is_array($state) ? array_values($state) : ($state === null || trim($state) === '' ? [] : [$state]);
+        foreach ($states as $entry) {
+            if (!in_array(
+                $entry,
+                [
+                    self::STATE_OPEN,
+                    self::STATE_CLOSED,
+                    self::STATE_ERROR,
+                    self::STATE_FETCHING,
+                    self::STATE_FETCHING0,
+                    self::STATE_FETCHING1,
+                    self::STATE_FETCHING2,
+                ],
+                true
+            )) {
+                throw new InvalidArgumentException(sprintf('Invalid KML ItemIcon state "%s".', $entry));
+            }
         }
 
         $this->icon = $icon;
-        $this->state = $state;
+        $this->states = $states;
+        $this->state = $states[0] ?? null;
     }
 
     public function getState(): ?string
     {
         return $this->state;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getStates(): array
+    {
+        return $this->states;
     }
 
     public function getIcon(): Icon

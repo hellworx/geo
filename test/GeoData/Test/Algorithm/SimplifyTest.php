@@ -148,6 +148,23 @@ class SimplifyTest extends TestCase
         $this->assertSame([0, 1, 2], Simplify::indices($positions, 1000.0));
     }
 
+    public function testKeepsDetoursNearTheAntipode(): void
+    {
+        foreach ([[-180.0, 1e-5], [180.0, 1e-5], [-180.0, -1e-5], [180.0, -1e-5]] as [$longitude, $latitude]) {
+            $positions = [
+                new Position(0.0, 0.0),
+                new Position($longitude, $latitude),
+                new Position(10.0, 0.0),
+            ];
+
+            $this->assertSame(
+                [0, 1, 2],
+                Simplify::indices($positions, 1000.0),
+                sprintf('a detour at %s,%s must not vanish', $longitude, $latitude)
+            );
+        }
+    }
+
     public function testRejectsNegativeTolerance(): void
     {
         $this->expectException(\InvalidArgumentException::class);

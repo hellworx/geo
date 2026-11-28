@@ -18,9 +18,10 @@ use Tests\GeoData\Support\FaultyStream;
  * {@see FaultyStream}, which takes bytes up to a budget and then rejects every
  * write, or the real `/dev/full` where a plain path is required.
  *
- * GeoJSON (and KMZ through `ZipArchive`) already check their writes and throw.
- * The XMLWriter-based GPX/KML writers do not yet — the ledger at the bottom
- * pins that silent data loss until `P0-1.13` in temp/Improvements.md lands.
+ * GeoJSON (and KMZ through `ZipArchive`) check their writes directly. The
+ * XMLWriter-based GPX/KML writers check `endDocument()`/`flush()` and throw
+ * `GeoDataException` when the sink refuses bytes, so a truncated file is never
+ * reported as success.
  */
 final class WriterFaultTest extends TestCase
 {
@@ -71,29 +72,22 @@ final class WriterFaultTest extends TestCase
         (new KMZWriter())->writeFile($document, FaultyStream::FULL_DISK);
     }
 
-    /**
-     * Ledger: `GPXWriter` ignores the failed `flush()`, so a broken sink is
-     * silently accepted. Turns red (the writer throws) once `P0-1.13` is fixed.
-     */
-    public function testGpxWriteFileCurrentlyIgnoresAFailedSink(): void
+    public function testGpxWriteFileReportsAFailedSink(): void
     {
         $document = (new GPXReader())->readString(self::fixture('sample.gpx'));
         FaultyStream::failAfter(0);
 
-        $this->assertSwallowed('P0-1.13', function () use ($document): void {
+        $this->assertReported('GPX', function () use ($document): void {
             (new GPXWriter())->writeFile($document, FaultyStream::path('gpx'));
         });
     }
 
-    /**
-     * Ledger: same silent loss through the incremental start/apply/end path.
-     */
-    public function testGpxIncrementalWriteCurrentlyIgnoresAFailedSink(): void
+    public function testGpxIncrementalWriteReportsAFailedSink(): void
     {
         $source = self::FIXTURES . '/sample.gpx';
         FaultyStream::failAfter(0);
 
-        $this->assertSwallowed('P0-1.13', function () use ($source): void {
+        $this->assertReported('GPX', function () use ($source): void {
             $writer = new GPXWriter();
             $writer->start(FaultyStream::path('gpx-stream'), 'geodata tests');
             foreach ((new GPXReader())->stream($source) as $event) {
@@ -103,42 +97,29 @@ final class WriterFaultTest extends TestCase
         });
     }
 
-    /**
-     * Ledger: `KMLWriter` ignores the failed `flush()` too.
-     */
-    public function testKmlWriteFileCurrentlyIgnoresAFailedSink(): void
+    public function testKmlWriteFileReportsAFailedSink(): void
     {
         $document = (new KMLReader())->readString(self::fixture('sample.kml'));
         FaultyStream::failAfter(0);
 
-        $this->assertSwallowed('P0-1.13', function () use ($document): void {
+        $this->assertReported('KML', function () use ($document): void {
             (new KMLWriter())->writeFile($document, FaultyStream::path('kml'));
         });
     }
 
     /**
-     * Asserts the callback completed without reporting the failed sink, which
-     * is the bug; and that the sink really did fail, so the test is not vacuous.
+     * Asserts the callback throws a library exception mentioning the format,
+     * and that the sink really did reject bytes, so the test is not vacuous.
      */
-    private function assertSwallowed(string $improvementId, callable $write): void
+    private function assertReported(string $format, callable $write): void
     {
-        $thrown = null;
         try {
             $write();
+            $this->fail($format . ' writer reported success although the sink rejected every byte.');
         } catch (GeoDataException $exception) {
-            $thrown = $exception;
+            $this->assertStringContainsString($format, $exception->getMessage());
+            $this->assertGreaterThan(0, FaultyStream::$rejected, 'the fault sink must have rejected the write');
         }
-
-        $this->assertGreaterThan(0, FaultyStream::$rejected, 'the fault sink must have rejected the write');
-        $this->assertNull(
-            $thrown,
-            sprintf(
-                '%s is fixed: the writer now reports the failed sink (%s). Invert this ledger test to '
-                . 'expectException(GeoDataException::class) and, when all ledger entries are gone, delete it.',
-                $improvementId,
-                $thrown === null ? '' : $thrown->getMessage()
-            )
-        );
     }
 
     private static function fixture(string $name): string

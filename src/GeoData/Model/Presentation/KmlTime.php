@@ -33,7 +33,7 @@ final class KmlTime
         }
 
         if (preg_match(
-            '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/',
+            '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/',
             $trimmed,
             $matches
         ) !== 1) {
@@ -48,7 +48,7 @@ final class KmlTime
         }
 
         try {
-            $dateTime = new \DateTimeImmutable($trimmed);
+            $dateTime = new \DateTimeImmutable($trimmed, new \DateTimeZone('UTC'));
         } catch (\Exception $exception) {
             throw new InvalidArgumentException(sprintf('Invalid KML timestamp "%s".', $trimmed), 0, $exception);
         }

@@ -198,7 +198,11 @@ final class KMLWriter implements WriterInterface
         if ($root->getNetworkLinkControl() !== null) {
             $this->writeNetworkLinkControl($root->getNetworkLinkControl());
         }
-        foreach ($root->getFeatures() as $feature) {
+        $features = $root->getFeatures();
+        if (count($features) > 1) {
+            throw new InvalidArgumentException('A KML document allows at most one root feature.');
+        }
+        foreach ($features as $feature) {
             $this->writeFeature($feature);
         }
         $this->writeUnknownChildren($root->getUnknown());
@@ -208,12 +212,21 @@ final class KMLWriter implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->endElement();
-        $writer->endDocument();
+        if (!$writer->endDocument()) {
+            $this->writer = null;
+            $this->tree = null;
+            throw new RuntimeException('Unable to finish the KML document.');
+        }
         $output = null;
         if ($this->memory) {
             $output = $writer->outputMemory(true);
         } else {
-            $writer->flush();
+            $flushed = (int) $writer->flush();
+            if ($flushed < 0) {
+                $this->writer = null;
+                $this->tree = null;
+                throw new RuntimeException('Unable to write the KML document: the output sink failed.');
+            }
         }
         $this->writer = null;
         $this->tree = null;
@@ -251,6 +264,10 @@ final class KMLWriter implements WriterInterface
             $this->writeNetworkLink($feature);
             return;
         }
+        if ($feature instanceof Tour) {
+            $this->writeTour($feature);
+            return;
+        }
 
         throw new InvalidArgumentException(sprintf('Unsupported KML feature class "%s".', get_class($feature)));
     }
@@ -258,10 +275,16 @@ final class KMLWriter implements WriterInterface
     private function writeContainer(string $element, AbstractContainer $container): void
     {
         $writer = $this->startObject($element, $container);
-        $this->writeCommonFields($container);
+        // Style selectors, Region and ExtendedData come from AbstractFeature and
+        // must precede Document's Schema children, which precede the features.
+        $this->writeCommonFields($container, true);
+        if ($container->getStyle() !== null) {
+            $this->writeStyleSelector($container->getStyle());
+        }
         foreach ($container->getStyles() as $style) {
             $this->writeStyleSelector($style);
         }
+        $this->writeRegionAndExtendedData($container);
         foreach ($container->getSchemas() as $schema) {
             $this->writeSchema($schema);
         }
@@ -388,7 +411,7 @@ final class KMLWriter implements WriterInterface
         return $writer;
     }
 
-    private function writeCommonFields(AbstractFeature $feature): void
+    private function writeCommonFields(AbstractFeature $feature, bool $deferTail = false): void
     {
         $this->writeElementText('name', $feature->getName());
         $this->writeBool('visibility', $feature->getVisibility());
@@ -424,9 +447,21 @@ final class KMLWriter implements WriterInterface
             $this->writeTimePrimitive($feature->getTimePrimitive());
         }
         $this->writeElementText('styleUrl', $feature->getStyleUrl());
-        if ($feature->getStyle() !== null) {
-            $this->writeStyleSelector($feature->getStyle());
+        if ($deferTail) {
+            return;
         }
+        $styles = $feature->getStyles();
+        if ($styles === [] && $feature->getStyle() !== null) {
+            $styles = [$feature->getStyle()];
+        }
+        foreach ($styles as $style) {
+            $this->writeStyleSelector($style);
+        }
+        $this->writeRegionAndExtendedData($feature);
+    }
+
+    private function writeRegionAndExtendedData(AbstractFeature $feature): void
+    {
         if ($feature->getRegion() !== null) {
             $this->writeRegion($feature->getRegion());
         }
@@ -528,9 +563,7 @@ final class KMLWriter implements WriterInterface
         $writer = $this->startObject('Model', $model);
         $placed = $model->getModel();
         if ($placed !== null) {
-            if ($placed->getLink() !== null) {
-                $this->writeResourceLink('Link', $placed->getLink());
-            }
+            $this->writeElementText('altitudeMode', $placed->getAltitudeMode());
             if ($placed->getLocation() !== null) {
                 $location = $placed->getLocation();
                 $writer->startElement('Location');
@@ -555,7 +588,9 @@ final class KMLWriter implements WriterInterface
                 $this->writeNumber('z', $scale->getZ());
                 $writer->endElement();
             }
-            $this->writeElementText('altitudeMode', $placed->getAltitudeMode());
+            if ($placed->getLink() !== null) {
+                $this->writeResourceLink('Link', $placed->getLink());
+            }
             $this->writeUnknownChildren($placed->getUnknown());
         }
         $this->writeUnknownChildren($model->getUnknown());
@@ -565,7 +600,9 @@ final class KMLWriter implements WriterInterface
     private function writeGxTrack(GxTrack $track): void
     {
         $writer = $this->startObject('gx:Track', $track);
-        $this->writeElementText('altitudeMode', $track->getAltitudeMode());
+        $this->writeBool('extrude', $track->getExtrude());
+        $this->writeBool('tessellate', $track->getTessellate());
+        $this->writeAltitudeMode($track->getAltitudeMode(), $track->getAltitudeModeNamespace());
         foreach ($track->getWhens() as $when) {
             $this->writeElementText('when', $when->getText());
         }
@@ -703,6 +740,11 @@ final class KMLWriter implements WriterInterface
         if ($view->getTimePrimitive() !== null) {
             $this->writeTimePrimitive($view->getTimePrimitive());
         }
+        // gx:ViewerOptions substitutes AbstractViewObjectExtensionGroup, so it
+        // precedes the Longitude/Latitude/... fields of Camera and LookAt.
+        if ($view->getViewerOptions() !== null) {
+            $this->writeViewerOptions($view->getViewerOptions());
+        }
         if ($view instanceof Camera) {
             $this->writeNumber('longitude', $view->getLongitude());
             $this->writeNumber('latitude', $view->getLatitude());
@@ -748,6 +790,7 @@ final class KMLWriter implements WriterInterface
             $this->writeNumber('maxLodPixels', $lod->getMaxLodPixels());
             $this->writeNumber('minFadeExtent', $lod->getMinFadeExtent());
             $this->writeNumber('maxFadeExtent', $lod->getMaxFadeExtent());
+            $this->writeUnknownChildren($lod->getUnknown());
             $writer->endElement();
         }
         $this->writeUnknownChildren($region->getUnknown());
@@ -763,6 +806,7 @@ final class KMLWriter implements WriterInterface
         $this->writeNumber('east', $box->getEast());
         $this->writeNumber('west', $box->getWest());
         $this->writeNumber('rotation', $box->getRotation());
+        $this->writeUnknownChildren($box->getUnknown());
         $writer->endElement();
     }
 
@@ -804,13 +848,23 @@ final class KMLWriter implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->startElement($element);
+        if ($link->getId() !== null) {
+            $this->assertValidString($link->getId(), 'Link id');
+            $writer->writeAttribute('id', $link->getId());
+        }
+        if ($link->getTargetId() !== null) {
+            $this->assertValidString($link->getTargetId(), 'Link targetId');
+            $writer->writeAttribute('targetId', $link->getTargetId());
+        }
         $this->writeElementText('href', $link->getHref());
         $this->writeElementText('refreshMode', $link->getRefreshMode());
-        if ($link->getRefreshMode() !== null) {
+        // The model uses 4.0 as the KML default, so emit the interval when it is
+        // explicit (non-default) or its mode is present; never just drop it.
+        if ($link->getRefreshMode() !== null || $link->getRefreshInterval() !== 4.0) {
             $this->writeNumber('refreshInterval', $link->getRefreshInterval());
         }
         $this->writeElementText('viewRefreshMode', $link->getViewRefreshMode());
-        if ($link->getViewRefreshMode() !== null) {
+        if ($link->getViewRefreshMode() !== null || $link->getViewRefreshTime() !== 4.0) {
             $this->writeNumber('viewRefreshTime', $link->getViewRefreshTime());
         }
         $this->writeNumber('viewBoundScale', $link->getViewBoundScale());
@@ -872,10 +926,10 @@ final class KMLWriter implements WriterInterface
     {
         if ($operand instanceof IconStyle) {
             $writer = $this->startObject('IconStyle', $operand);
-            $this->writeColorMode($operand);
             if ($operand->getColor() !== null) {
                 $this->writeColor('color', $operand->getColor());
             }
+            $this->writeColorMode($operand);
             $this->writeNumber('scale', $operand->getScale());
             $this->writeNumber('heading', $operand->getHeading());
             if ($operand->getIcon() !== null) {
@@ -891,10 +945,10 @@ final class KMLWriter implements WriterInterface
 
         if ($operand instanceof LabelStyle) {
             $writer = $this->startObject('LabelStyle', $operand);
-            $this->writeColorMode($operand);
             if ($operand->getColor() !== null) {
                 $this->writeColor('color', $operand->getColor());
             }
+            $this->writeColorMode($operand);
             $this->writeNumber('scale', $operand->getScale());
             $this->writeUnknownChildren($operand->getUnknown());
             $writer->endElement();
@@ -903,10 +957,10 @@ final class KMLWriter implements WriterInterface
 
         if ($operand instanceof LineStyle) {
             $writer = $this->startObject('LineStyle', $operand);
-            $this->writeColorMode($operand);
             if ($operand->getColor() !== null) {
                 $this->writeColor('color', $operand->getColor());
             }
+            $this->writeColorMode($operand);
             $this->writeNumber('width', $operand->getWidth());
             if ($operand->getOuterColor() !== null) {
                 $this->writeColor('gx:outerColor', $operand->getOuterColor());
@@ -921,10 +975,10 @@ final class KMLWriter implements WriterInterface
 
         if ($operand instanceof PolyStyle) {
             $writer = $this->startObject('PolyStyle', $operand);
-            $this->writeColorMode($operand);
             if ($operand->getColor() !== null) {
                 $this->writeColor('color', $operand->getColor());
             }
+            $this->writeColorMode($operand);
             $this->writeBool('fill', $operand->getFill());
             $this->writeBool('outline', $operand->getOutline());
             $this->writeUnknownChildren($operand->getUnknown());
@@ -978,7 +1032,7 @@ final class KMLWriter implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->startElement('ItemIcon');
-        $this->writeElementText('state', $itemIcon->getState());
+        $this->writeElementText('state', $itemIcon->getStates() === [] ? null : implode(' ', $itemIcon->getStates()));
         // KML ItemIcon carries a direct href, not a nested Icon element.
         $this->writeElementText('href', $itemIcon->getIcon()->getLink()->getHref());
         $writer->endElement();
@@ -1065,6 +1119,7 @@ final class KMLWriter implements WriterInterface
             $this->assertValidString($value, 'gx:value');
             $writer->writeElement('gx:value', $value);
         }
+        $this->writeUnknownChildren($array->getUnknown());
         $writer->endElement();
     }
 
@@ -1081,6 +1136,7 @@ final class KMLWriter implements WriterInterface
         foreach ($schema->getArrayFields() as $field) {
             $this->writeGxSimpleArrayField($field);
         }
+        $this->writeUnknownChildren($schema->getUnknown());
         $writer->endElement();
     }
 
@@ -1095,6 +1151,7 @@ final class KMLWriter implements WriterInterface
         $this->assertValidString($field->getName(), 'SimpleField name');
         $writer->writeAttribute('name', $field->getName());
         $this->writeElementText('displayName', $field->getDisplayName());
+        $this->writeUnknownChildren($field->getUnknown());
         $writer->endElement();
     }
 
@@ -1109,6 +1166,7 @@ final class KMLWriter implements WriterInterface
         $this->assertValidString($field->getName(), 'SimpleArrayField name');
         $writer->writeAttribute('name', $field->getName());
         $this->writeElementText('displayName', $field->getDisplayName());
+        $this->writeUnknownChildren($field->getUnknown());
         $writer->endElement();
     }
 
@@ -1166,10 +1224,6 @@ final class KMLWriter implements WriterInterface
             $this->writeSchema($object);
             return;
         }
-        if ($object instanceof Tour) {
-            $this->writeTour($object);
-            return;
-        }
 
         throw new InvalidArgumentException(sprintf('Unsupported KML update object "%s".', get_class($object)));
     }
@@ -1177,13 +1231,7 @@ final class KMLWriter implements WriterInterface
     private function writeTour(Tour $tour): void
     {
         $writer = $this->startObject('gx:Tour', $tour);
-        $this->writeElementText('name', $tour->getName());
-        if ($tour->getDescription() !== null) {
-            $this->writeMixedElement('description', $tour->getDescription());
-        }
-        if ($tour->getViewerOptions() !== null) {
-            $this->writeViewerOptions($tour->getViewerOptions());
-        }
+        $this->writeCommonFields($tour);
         if ($tour->getPlaylist() !== null) {
             $this->writePlaylist($tour->getPlaylist());
         }
@@ -1230,6 +1278,14 @@ final class KMLWriter implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->startElement('gx:' . $primitive->getElementName());
+        if ($primitive->getId() !== null) {
+            $this->assertValidString($primitive->getId(), 'tour primitive id');
+            $writer->writeAttribute('id', $primitive->getId());
+        }
+        if ($primitive->getTargetId() !== null) {
+            $this->assertValidString($primitive->getTargetId(), 'tour primitive targetId');
+            $writer->writeAttribute('targetId', $primitive->getTargetId());
+        }
         if ($primitive instanceof AnimatedUpdate) {
             // gx:AnimatedUpdate order is duration, Update, delayedStart.
             if ($primitive->getDuration() !== null) {
@@ -1255,6 +1311,9 @@ final class KMLWriter implements WriterInterface
             } elseif ($primitive instanceof SoundCue) {
                 if ($primitive->getHref() !== null) {
                     $this->writeElementText('href', $primitive->getHref());
+                }
+                if ($primitive->getDelayedStart() !== null) {
+                    $this->writeNumber('gx:delayedStart', $primitive->getDelayedStart());
                 }
             }
         }

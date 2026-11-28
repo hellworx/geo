@@ -9,6 +9,8 @@ use GeoData\Exception\InvalidArgumentException;
  */
 final class SimpleField
 {
+    use \GeoData\Model\Extension\UnknownChildren;
+
     private ?string $type;
     private string $name;
     private ?string $displayName;

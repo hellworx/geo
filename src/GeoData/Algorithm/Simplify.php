@@ -93,87 +93,84 @@ final class Simplify
         return $simplified;
     }
 
+    /**
+     * Great-circle distance from a point to the minor arc between two others.
+     *
+     * The earlier tangent-plane projection was undefined (or numerically
+     * meaningless) near the antipode of the segment start, so a detour that
+     * loops near the antipode could vanish. Working on the sphere has no such
+     * singularity: the arc is the shorter part of a great circle, and a point
+     * outside it is measured to the nearer endpoint.
+     */
     private static function pointToSegment(Position $point, Position $start, Position $end): float
     {
-        [$px, $py] = self::project($point, $start);
-        [$bx, $by] = self::project($end, $start);
+        $a = self::unitVector($start);
+        $b = self::unitVector($end);
+        $p = self::unitVector($point);
 
-        // A radial displacement (notably an antipodal point) has no east/north
-        // component, so projection alone would report zero deviation. Fall back
-        // to the great-circle distance whenever that happens.
-        if (hypot($px, $py) < 1e-9) {
-            $radial = Distance::haversine($start, $point);
-            if ($radial > 0.0) {
-                return $radial;
-            }
+        $normal = self::cross($a, $b);
+        $normalLength = self::length($normal);
+        if ($normalLength < 1e-15) {
+            // Coincident or exactly antipodal endpoints define no unique arc.
+            return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
         }
+        $normal = [$normal[0] / $normalLength, $normal[1] / $normalLength, $normal[2] / $normalLength];
 
-        $lengthSquared = $bx * $bx + $by * $by;
-        if ($lengthSquared === 0.0) {
-            return Distance::haversine($start, $point);
+        $dot = $p[0] * $normal[0] + $p[1] * $normal[1] + $p[2] * $normal[2];
+        $projected = [$p[0] - $dot * $normal[0], $p[1] - $dot * $normal[1], $p[2] - $dot * $normal[2]];
+        $projectedLength = self::length($projected);
+        if ($projectedLength < 1e-15) {
+            // The point is a pole of the segment's great circle.
+            return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
         }
-
-        $t = ($px * $bx + $py * $by) / $lengthSquared;
-        $t = max(0.0, min(1.0, $t));
-
-        return hypot($px - $t * $bx, $py - $t * $by);
-    }
-
-    /**
-     * @return array{float, float} local east/north meters relative to origin
-     */
-    private static function project(Position $point, Position $origin): array
-    {
-        $originVector = self::ecef($origin);
-        [$east, $north] = self::tangentBasis($originVector);
-        $pointVector = self::ecef($point);
-
-        $dx = $pointVector[0] - $originVector[0];
-        $dy = $pointVector[1] - $originVector[1];
-        $dz = $pointVector[2] - $originVector[2];
-
-        return [
-            $dx * $east[0] + $dy * $east[1] + $dz * $east[2],
-            $dx * $north[0] + $dy * $north[1] + $dz * $north[2],
+        $q = [
+            $projected[0] / $projectedLength,
+            $projected[1] / $projectedLength,
+            $projected[2] / $projectedLength,
         ];
+
+        $arc = self::angle($a, $b);
+        $toStart = self::angle($a, $q);
+        $toEnd = self::angle($q, $b);
+        if (abs($toStart + $toEnd - $arc) <= 1e-10) {
+            return self::angle($p, $q) * Distance::EARTH_RADIUS;
+        }
+
+        return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
     }
 
     /**
      * @return array{float, float, float}
      */
-    private static function ecef(Position $position): array
+    private static function unitVector(Position $position): array
     {
         $latitude = deg2rad($position->getLatitude());
         $longitude = deg2rad($position->getLongitude());
-        $radius = Distance::EARTH_RADIUS;
 
         return [
-            $radius * cos($latitude) * cos($longitude),
-            $radius * cos($latitude) * sin($longitude),
-            $radius * sin($latitude),
+            cos($latitude) * cos($longitude),
+            cos($latitude) * sin($longitude),
+            sin($latitude),
         ];
     }
 
     /**
-     * @param array{float, float, float} $up
-     * @return array{array{float, float, float}, array{float, float, float}}
+     * Angle between two unit vectors, in radians.
+     *
+     * @param array{float, float, float} $a
+     * @param array{float, float, float} $b
      */
-    private static function tangentBasis(array $up): array
+    private static function angle(array $a, array $b): float
     {
-        $east = self::cross([0.0, 0.0, 1.0], $up);
-        $eastLength = sqrt($east[0] ** 2 + $east[1] ** 2 + $east[2] ** 2);
-        if ($eastLength < 1e-12) {
-            // At a pole longitude is degenerate; any tangent direction works.
-            $east = [1.0, 0.0, 0.0];
-        } else {
-            $east = [$east[0] / $eastLength, $east[1] / $eastLength, $east[2] / $eastLength];
-        }
+        return atan2(self::length(self::cross($a, $b)), $a[0] * $b[0] + $a[1] * $b[1] + $a[2] * $b[2]);
+    }
 
-        $north = self::cross($up, $east);
-        $northLength = sqrt($north[0] ** 2 + $north[1] ** 2 + $north[2] ** 2);
-        $north = [$north[0] / $northLength, $north[1] / $northLength, $north[2] / $northLength];
-
-        return [$east, $north];
+    /**
+     * @param array{float, float, float} $vector
+     */
+    private static function length(array $vector): float
+    {
+        return sqrt($vector[0] ** 2 + $vector[1] ** 2 + $vector[2] ** 2);
     }
 
     /**

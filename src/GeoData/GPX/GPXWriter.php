@@ -94,6 +94,7 @@ final class GPXWriter implements WriterInterface
     public function start(string $path, ?string $creator = null): void
     {
         $this->assertIdle();
+        $this->assertValidString($creator, 'creator');
         $writer = new \XMLWriter();
         if (!@$writer->openURI($path)) {
             throw new RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
@@ -109,6 +110,7 @@ final class GPXWriter implements WriterInterface
     public function startString(?string $creator = null): void
     {
         $this->assertIdle();
+        $this->assertValidString($creator, 'creator');
         $writer = new \XMLWriter();
         $writer->openMemory();
         $this->writer = $writer;
@@ -179,20 +181,27 @@ final class GPXWriter implements WriterInterface
     public function end(): ?string
     {
         $writer = $this->requireWriter();
+        $output = null;
         if ($this->stage !== self::STAGE_ENDED) {
             if ($this->depth !== 1) {
                 throw new LogicException('The GPX document has unclosed elements.');
             }
             $writer->endElement();
-            $writer->endDocument();
+            if (!$writer->endDocument()) {
+                $this->writer = null;
+                throw new RuntimeException('Unable to finish the GPX document.');
+            }
             $this->stage = self::STAGE_ENDED;
         }
 
-        $output = null;
         if ($this->memory) {
             $output = $writer->outputMemory(true);
         } else {
-            $writer->flush();
+            $flushed = (int) $writer->flush();
+            if ($flushed < 0) {
+                $this->writer = null;
+                throw new RuntimeException('Unable to write the GPX document: the output sink failed.');
+            }
         }
         $this->writer = null;
 
@@ -329,32 +338,37 @@ final class GPXWriter implements WriterInterface
     private function openFile(string $path, Document $document): void
     {
         $this->assertIdle();
+        $this->validateDocument($document);
         $writer = new \XMLWriter();
         if (!@$writer->openURI($path)) {
             throw new RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
         }
         $this->writer = $writer;
         $this->memory = false;
-        $this->startGpxForDocument($document);
+        $this->startGpx($document->getCreator());
     }
 
     private function openMemory(Document $document): void
     {
         $this->assertIdle();
+        $this->validateDocument($document);
         $writer = new \XMLWriter();
         $writer->openMemory();
         $this->writer = $writer;
         $this->memory = true;
-        $this->startGpxForDocument($document);
+        $this->startGpx($document->getCreator());
     }
 
-    private function startGpxForDocument(Document $document): void
+    /**
+     * Validates everything that can fail before the writer is marked open, so
+     * a rejected document leaves the instance reusable.
+     */
+    private function validateDocument(Document $document): void
     {
-        $version = $this->defaultString($document->getVersion(), '1.1');
-        if ($version !== '1.1') {
+        if ($this->defaultString($document->getVersion(), '1.1') !== '1.1') {
             throw new InvalidArgumentException('Only GPX version 1.1 can be written.');
         }
-        $this->startGpx($document->getCreator());
+        $this->assertValidString($document->getCreator(), 'creator');
     }
 
     private function startGpx(?string $creator): void
@@ -593,8 +607,8 @@ final class GPXWriter implements WriterInterface
 
     private function assertGpxLongitude(float $longitude): void
     {
-        if ($longitude <= -180.0 || $longitude >= 180.0) {
-            throw new InvalidArgumentException('GPX longitudes must be greater than -180 and less than 180 degrees.');
+        if ($longitude < -180.0 || $longitude >= 180.0) {
+            throw new InvalidArgumentException('GPX longitudes must be in the range [-180, 180) degrees.');
         }
     }
 
@@ -607,6 +621,9 @@ final class GPXWriter implements WriterInterface
             return;
         }
         $value = $original ?? $this->formatTime($time);
+        if ($original !== null) {
+            \GeoData\Model\GPS\GpxTimeString::assert($original);
+        }
         $this->assertValidString($value, $element);
         $this->requireWriter()->writeElement($element, $value);
     }

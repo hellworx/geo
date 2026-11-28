@@ -4,7 +4,7 @@ PHPUNIT_FLAGS = --display-warnings --display-notices --display-errors --fail-on-
 
 # Lowest accepted line coverage; raise it when the suite covers more, never lower
 # it to make a build pass. CI enforces it with `make coverage-gate`.
-COVERAGE_FLOOR = 85
+COVERAGE_FLOOR = 89
 
 test:
 	php vendor/bin/phpunit $(PHPUNIT_FLAGS)

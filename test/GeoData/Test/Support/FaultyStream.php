@@ -33,8 +33,13 @@ final class FaultyStream
     /** @var int Bytes of write attempts the sink refused. */
     public static int $rejected = 0;
 
+    /** Everything the sink accepted, in order. */
+    public static string $contents = '';
+
     private static int $budget = 0;
     private static bool $failClose = false;
+    /** @var int|null Largest number of bytes a single write accepts. */
+    private static ?int $chunk = null;
 
     /** @var resource|null */
     private $buffer;
@@ -63,8 +68,21 @@ final class FaultyStream
     {
         self::$accepted = 0;
         self::$rejected = 0;
+        self::$contents = '';
         self::$budget = $budget;
         self::$failClose = false;
+        self::$chunk = null;
+    }
+
+    /**
+     * Arms the sink for the next stream so every write accepts at most
+     * `$bytes` bytes, forcing the caller to loop over short writes. Nothing
+     * is rejected.
+     */
+    public static function partialWrites(int $bytes): void
+    {
+        self::failAfter(PHP_INT_MAX);
+        self::$chunk = max(1, $bytes);
     }
 
     /**
@@ -95,14 +113,28 @@ final class FaultyStream
      */
     public function stream_write($data): int
     {
-        if (self::$accepted + strlen($data) > self::$budget) {
-            self::$rejected += strlen($data);
+        $length = strlen($data);
+        if (self::$accepted + $length > self::$budget) {
+            self::$rejected += $length;
 
             return -1;
         }
-        self::$accepted += strlen($data);
+        $take = self::$chunk === null ? $length : min(self::$chunk, $length);
+        self::$accepted += $take;
+        $accepted = substr($data, 0, $take);
+        self::$contents .= $accepted;
 
-        return (int) fwrite($this->buffer, $data);
+        return (int) fwrite($this->buffer, $accepted);
+    }
+
+    public function rename(string $from, string $to): bool
+    {
+        return true;
+    }
+
+    public function unlink(string $path): bool
+    {
+        return true;
     }
 
     /**

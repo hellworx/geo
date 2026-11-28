@@ -276,13 +276,101 @@ JSON;
         $this->reader->readString('{"type":"Point","coordinates":[1,2],"bbox":[0,-100,1,100]}');
     }
 
-    public function testEmptyLineStringAndRingsRoundTrip(): void
+    public function testEmptyLineStringAndPolygonRoundTrip(): void
     {
-        foreach (['{"type":"LineString","coordinates":[]}', '{"type":"Polygon","coordinates":[[]]}'] as $json) {
+        foreach (['{"type":"LineString","coordinates":[]}', '{"type":"Polygon","coordinates":[]}'] as $json) {
             $document = $this->reader->readString($json);
             $written = $this->writer->writeString($document);
             $this->assertSame($json, trim($written));
         }
+    }
+
+    public function testRejectsEmptyNestedComponents(): void
+    {
+        $cases = [
+            'empty ring' => [fn () => new Polygon([new LinearRing([])]), 'must not be empty'],
+            'ringless MultiPolygon polygon' => [fn () => new MultiPolygon([new Polygon([])]), 'at least one ring'],
+            'empty ring inside MultiPolygon' => [
+                fn () => new MultiPolygon([new Polygon([new LinearRing([])])]),
+                'must not be empty',
+            ],
+            'empty MultiLineString line' => [fn () => new MultiLineString([new LineString([])]), 'must not be empty'],
+        ];
+
+        foreach ($cases as $case => [$geometry, $expected]) {
+            try {
+                $this->writer->writeString($this->documentWith($geometry()));
+                $this->fail('an ' . $case . ' must not be written');
+            } catch (\GeoData\Exception\InvalidArgumentException $exception) {
+                $this->assertStringContainsString($expected, $exception->getMessage(), $case);
+            }
+        }
+    }
+
+    public function testReaderAndWriterAgreeOnInvalidStructures(): void
+    {
+        $cases = [
+            'one-point LineString' => '{"type":"LineString","coordinates":[[1,2]]}',
+            'three-position ring' => '{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1]]]}',
+            'unclosed ring' => '{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1]]]}',
+            'empty nested ring' => '{"type":"Polygon","coordinates":[[]]}',
+            'ringless polygon in MultiPolygon' => '{"type":"MultiPolygon","coordinates":[[[]]]}',
+            'empty line in MultiLineString' => '{"type":"MultiLineString","coordinates":[[]]}',
+        ];
+
+        foreach ($cases as $case => $json) {
+            try {
+                $this->reader->readString($json);
+                $this->fail('the reader must reject an ' . $case);
+            } catch (ParseException $exception) {
+                $this->assertStringContainsString('GeoJSON', $exception->getMessage(), $case);
+            }
+        }
+    }
+
+    public function testWriterWrapsJsonEncodingProblems(): void
+    {
+        $cases = [
+            'non-finite property' => (object) ['value' => INF],
+            'malformed UTF-8' => (object) ['value' => "\xB1\x31"],
+            'excessive depth' => self::deepArray(600),
+        ];
+
+        foreach ($cases as $case => $properties) {
+            $document = new Document();
+            $document->addFeature(new Feature(new Point(new Position(1.0, 2.0)), $properties));
+
+            try {
+                $this->writer->writeString($document);
+                $this->fail('a ' . $case . ' must be reported');
+            } catch (\GeoData\Exception\InvalidArgumentException $exception) {
+                $this->assertStringContainsString('Unable to encode GeoJSON', $exception->getMessage(), $case);
+            }
+        }
+    }
+
+    /**
+     * @return \GeoData\Model\Document
+     */
+    private function documentWith(\GeoData\Model\Geometry\Geometry $geometry): Document
+    {
+        $document = new Document();
+        $document->setGeometry($geometry);
+
+        return $document;
+    }
+
+    /**
+     * @return object
+     */
+    private static function deepArray(int $depth): object
+    {
+        $value = [];
+        for ($index = 0; $index < $depth; $index++) {
+            $value = [$value];
+        }
+
+        return (object) ['deep' => $value];
     }
 
     public function testWriterCorrectsRingWinding(): void

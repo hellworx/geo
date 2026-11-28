@@ -35,10 +35,20 @@ ordinates. Bbox longitude axes are range checked; latitude axes must be in
   Point) are preserved; defining members of another GeoJSON type are rejected.
 - Foreign names cannot overwrite standard members on output.
 
-Writers reject one-position LineStrings and nonempty unclosed or too-short
-rings, preserve empty coordinate arrays, and correct polygon winding to the
-RFC 7946 right-hand rule. `JSON_PRESERVE_ZERO_FRACTION` keeps integral
-coordinates readable as floats.
+Readers and writers apply the same structural rules: a LineString has two or
+more positions (an empty top-level LineString is allowed), and a linear ring
+has at least four positions and is closed. Empty rings, holes, lines and
+ringless polygons nested inside a non-empty geometry are rejected on both
+sides; only a completely empty top-level coordinate array is allowed. Writers
+correct polygon winding to the RFC 7946 right-hand rule, and
+`JSON_PRESERVE_ZERO_FRACTION` keeps integral coordinates readable as floats.
+Values that JSON cannot encode (non-finite numbers, malformed UTF-8, excessive
+nesting) are reported as `GeoData\Exception\InvalidArgumentException`, not as
+a native `JsonException`.
+
+`writeFile()` writes to a sibling temporary file and renames it into place, so
+a validation or I/O failure never truncates an existing destination; short
+writes are looped until the whole document is written.
 
 ## Streaming
 

@@ -2,45 +2,21 @@
 
 namespace GeoData\Model\Kml;
 
-use GeoData\Model\Extension\ExtensionBag;
-use GeoData\Model\Extension\XmlElement;
-
 /**
  * gx:Tour: a scripted camera tour with a playlist.
+ *
+ * A Tour is a KML Feature, so it carries the common feature fields (name,
+ * visibility, description, styles, Region, ExtendedData, ...) before its
+ * Playlist, matching the schema.
  */
-final class Tour extends AbstractObject
+final class Tour extends AbstractFeature
 {
-    private ?string $name;
-    private ?XmlElement $description;
     private ?Playlist $playlist;
-    private ?ViewerOptions $viewerOptions;
-    private ExtensionBag $unknown;
 
-    public function __construct(
-        ?string $name = null,
-        ?XmlElement $description = null,
-        ?Playlist $playlist = null,
-        ?ViewerOptions $viewerOptions = null,
-        ?string $id = null,
-        ?string $targetId = null,
-        ?ExtensionBag $unknown = null
-    ) {
+    public function __construct(?Playlist $playlist = null, ?string $id = null, ?string $targetId = null)
+    {
         parent::__construct($id, $targetId);
-        $this->name = $name;
-        $this->description = $description;
         $this->playlist = $playlist;
-        $this->viewerOptions = $viewerOptions;
-        $this->unknown = $unknown ?? new ExtensionBag();
-    }
-
-    public function getName(): ?string
-    {
-        return $this->name;
-    }
-
-    public function getDescription(): ?XmlElement
-    {
-        return $this->description;
     }
 
     public function getPlaylist(): ?Playlist
@@ -48,13 +24,8 @@ final class Tour extends AbstractObject
         return $this->playlist;
     }
 
-    public function getViewerOptions(): ?ViewerOptions
+    public function setPlaylist(?Playlist $playlist): void
     {
-        return $this->viewerOptions;
-    }
-
-    public function getUnknown(): ExtensionBag
-    {
-        return $this->unknown;
+        $this->playlist = $playlist;
     }
 }

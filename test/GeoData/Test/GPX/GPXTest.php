@@ -734,4 +734,71 @@ XML;
 </gpx>
 XML;
     }
+
+    public function testAcceptsMinus180LongitudeAndBounds(): void
+    {
+        $xml = '<gpx version="1.1" creator="x" xmlns="' . self::CORE . '">'
+            . '<metadata><bounds minlat="-90" minlon="-180" maxlat="90" maxlon="179"/></metadata>'
+            . '<wpt lat="2" lon="-180"/></gpx>';
+
+        $document = $this->reader->readString($xml);
+        $this->assertSame(-180.0, $document->getWaypoints()[0]->getPosition()->getLongitude());
+        $this->assertSame(-180.0, $document->getMetadata()?->getBounds()?->getMinLongitude());
+
+        $written = $this->writer->writeString($document);
+        $this->assertStringContainsString('lon="-180.0"', $written);
+        $this->assertStringContainsString('minlon="-180.0"', $written);
+        $this->assertSame(-180.0, $this->reader->readString($written)->getWaypoints()[0]->getPosition()->getLongitude());
+    }
+
+    public function testRejects180LongitudeOnReadAndWrite(): void
+    {
+        try {
+            $this->reader->readString(
+                '<gpx version="1.1" creator="x" xmlns="' . self::CORE . '"><wpt lat="1" lon="180"/></gpx>'
+            );
+            $this->fail('the reader must reject longitude 180');
+        } catch (ParseException $exception) {
+            $this->assertStringContainsString('[-180, 180)', $exception->getMessage());
+        }
+
+        $document = new \GeoData\Model\Document();
+        $document->addWaypoint(new Waypoint(new Position(180.0, 1.0)));
+        $this->expectException(\InvalidArgumentException::class);
+        $this->writer->writeString($document);
+    }
+
+    public function testStartIsReusableAfterAnInvalidCreator(): void
+    {
+        try {
+            $this->writer->startString("\x01");
+            $this->fail('an invalid creator must be rejected');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('creator', $exception->getMessage());
+        }
+
+        $this->writer->startString('valid');
+        $output = $this->writer->end();
+        $this->assertStringContainsString('creator="valid"', (string) $output);
+    }
+
+    public function testTimeStringMustBeAnXmlDateTime(): void
+    {
+        $point = new Waypoint(new Position(1.0, 2.0));
+        $metadata = new \GeoData\Model\Metadata();
+
+        foreach (['not-a-time', '2026-01-02', '2026-02-30T03:04:05Z', "\x01"] as $value) {
+            foreach ([$point, $metadata] as $target) {
+                try {
+                    $target->setTimeString($value);
+                    $this->fail('the time string "' . $value . '" must be rejected');
+                } catch (\InvalidArgumentException $exception) {
+                    $this->assertStringContainsString('time string', $exception->getMessage());
+                }
+            }
+        }
+
+        $point->setTimeString('2026-01-02T03:04:05.123456789Z');
+        $this->assertSame('2026-01-02T03:04:05.123456789Z', $point->getTimeString());
+    }
 }

@@ -38,9 +38,7 @@ final class ListStyle extends StyleOperand
         )) {
             throw new InvalidArgumentException('Invalid KML ListStyle listItemType.');
         }
-        if ($maxSnippetLines !== null && ($maxSnippetLines < 0 || $maxSnippetLines > 2)) {
-            throw new InvalidArgumentException('KML ListStyle maxSnippetLines must be 0, 1 or 2.');
-        }
+        // maxSnippetLines is an xsd:int in KML, not limited to 0..2.
 
         $this->listItemType = $listItemType;
         $this->bgColor = $bgColor;

@@ -82,6 +82,9 @@ final class PhotoOverlay extends AbstractFeature
 
     public function setRotation(?float $rotation): void
     {
+        if ($rotation !== null && !is_finite($rotation)) {
+            throw new InvalidArgumentException('KML PhotoOverlay rotation must be finite.');
+        }
         $this->rotation = $rotation;
     }
 
@@ -102,6 +105,9 @@ final class PhotoOverlay extends AbstractFeature
 
     public function setShape(?string $shape): void
     {
+        if ($shape !== null && !in_array($shape, [self::SHAPE_RECTANGLE, self::SHAPE_CYLINDER, self::SHAPE_SPHERE], true)) {
+            throw new InvalidArgumentException('Invalid KML PhotoOverlay shape.');
+        }
         $this->shape = $shape;
     }
 

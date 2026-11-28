@@ -107,29 +107,6 @@ final class SchemaValidationTest extends TestCase
      * its output produces today. Fix a defect and this test fails with the hint,
      * so the ledger cannot silently rot. See temp/Improvements.md.
      */
-    public function testKnownKmlWriterDefectsStayDocumented(): void
-    {
-        $ledger = self::invalidKmlOutput();
-        $this->assertNotEmpty(
-            $ledger,
-            'Every known KML writer defect is fixed: delete this test and its ledger.'
-        );
-
-        foreach ($ledger as $name => [$fixture, $expectedMessage, $improvementId]) {
-            $hint = sprintf(
-                '"%s" is fixed: its output is valid KML now, so move the fixture to validKmlProvider() and delete the %s entry from INVALID_KML_OUTPUT.',
-                $name,
-                $improvementId
-            );
-            $this->assertSame([], XmlSchemas::errors($fixture, XmlSchemas::kml()), 'the fixture itself must be valid KML 2.2');
-
-            $generated = (new KMLWriter())->writeString((new KMLReader())->readString($fixture));
-            $errors = implode("\n", XmlSchemas::errors($generated, XmlSchemas::kml()));
-
-            $this->assertNotSame('', $errors, $hint . "\n" . $generated);
-            $this->assertStringContainsString($expectedMessage, $errors, $hint . "\n" . $generated);
-        }
-    }
 
     /**
      * @return array<string, array{string}>
@@ -258,14 +235,14 @@ final class SchemaValidationTest extends TestCase
                 <Document>
                   <Style id="s">
                     <IconStyle>
-                      <color>7f0000ff</color>
+                      <color>7f0000ff</color><colorMode>random</colorMode>
                       <scale>1.5</scale><heading>90</heading>
                       <Icon><href>icon.png</href></Icon>
                       <hotSpot x="0.5" y="0.5" xunits="fraction" yunits="fraction"/>
                     </IconStyle>
-                    <LabelStyle><color>ff00ff00</color><scale>0.8</scale></LabelStyle>
-                    <LineStyle><color>ffff0000</color><width>2</width></LineStyle>
-                    <PolyStyle><color>7f0000ff</color><fill>1</fill><outline>0</outline></PolyStyle>
+                    <LabelStyle><color>ff00ff00</color><colorMode>random</colorMode><scale>0.8</scale></LabelStyle>
+                    <LineStyle><color>ffff0000</color><colorMode>random</colorMode><width>2</width></LineStyle>
+                    <PolyStyle><color>7f0000ff</color><colorMode>random</colorMode><fill>1</fill><outline>0</outline></PolyStyle>
                     <BalloonStyle>
                       <bgColor>ffffffff</bgColor><textColor>ff000000</textColor>
                       <text>Hello</text><displayMode>default</displayMode>
@@ -355,6 +332,71 @@ final class SchemaValidationTest extends TestCase
                   </MultiGeometry>
                 </Placemark>
                 XML)],
+            'container style and schema order' => [self::kml(<<<XML
+                <Document id="doc">
+                  <name>Doc</name>
+                  <styleUrl>#shared</styleUrl>
+                  <Style id="shared"><IconStyle><color>7f0000ff</color></IconStyle></Style>
+                  <Region>
+                    <LatLonAltBox><north>10</north><south>-10</south><east>20</east><west>-20</west></LatLonAltBox>
+                    <Lod><minLodPixels>128</minLodPixels></Lod>
+                  </Region>
+                  <ExtendedData><Data name="a"><value>1</value></Data></ExtendedData>
+                  <Schema id="schema" name="S"><SimpleField type="string" name="s"/></Schema>
+                  <Folder id="folder"><name>Folder</name></Folder>
+                  <NetworkLink><name>Link</name><Link><href>https://example.com/x.kml</href></Link></NetworkLink>
+                </Document>
+                XML)],
+            'tour feature fields before playlist' => [self::kml(<<<XML
+                <Document>
+                  <gx:Tour>
+                    <name>Tour</name>
+                    <visibility>1</visibility>
+                    <styleUrl>#tour</styleUrl>
+                    <gx:Playlist><gx:Wait><gx:duration>3</gx:duration></gx:Wait></gx:Playlist>
+                  </gx:Tour>
+                </Document>
+                XML)],
+            'viewer options in a view' => [self::kml(<<<XML
+                <Placemark>
+                  <Camera>
+                    <gx:ViewerOptions><gx:option name="historicalImagery" enabled="1"/></gx:ViewerOptions>
+                    <longitude>1</longitude>
+                    <latitude>2</latitude>
+                    <altitudeMode>absolute</altitudeMode>
+                  </Camera>
+                  <Point><coordinates>1,2,3</coordinates></Point>
+                </Placemark>
+                XML)],
+            'gx track leading fields' => [self::kml(<<<XML
+                <Placemark>
+                  <gx:Track>
+                    <extrude>0</extrude>
+                    <tessellate>1</tessellate>
+                    <gx:altitudeMode>relativeToSeaFloor</gx:altitudeMode>
+                    <when>2026-01-02T03:04:05Z</when>
+                    <when>2026-01-02T03:04:06Z</when>
+                    <gx:coord>1 2 3</gx:coord>
+                    <gx:coord>1.5 2.5 3.5</gx:coord>
+                    <gx:angles>10 20 30</gx:angles>
+                    <gx:angles>11 21 31</gx:angles>
+                  </gx:Track>
+                </Placemark>
+                XML)],
+            'model children order' => [self::kml(<<<XML
+                <Placemark>
+                  <Model>
+                    <altitudeMode>absolute</altitudeMode>
+                    <Location><longitude>1</longitude><latitude>2</latitude><altitude>3</altitude></Location>
+                    <Orientation><heading>1</heading><tilt>2</tilt><roll>3</roll></Orientation>
+                    <Scale><x>1</x><y>2</y><z>3</z></Scale>
+                    <Link><href>model.dae</href></Link>
+                    <ResourceMap>
+                      <Alias><targetHref>day.png</targetHref><sourceHref>day-night/day.png</sourceHref></Alias>
+                    </ResourceMap>
+                  </Model>
+                </Placemark>
+                XML)],
             'overlays' => [self::kml(<<<XML
                 <Document>
                   <GroundOverlay id="go">
@@ -423,7 +465,7 @@ final class SchemaValidationTest extends TestCase
                       </gx:AnimatedUpdate>
                       <gx:TourControl><gx:playMode>pause</gx:playMode></gx:TourControl>
                       <gx:Wait><gx:duration>3</gx:duration></gx:Wait>
-                      <gx:SoundCue><href>sound.mp3</href></gx:SoundCue>
+                      <gx:SoundCue><href>sound.mp3</href><gx:delayedStart>2</gx:delayedStart></gx:SoundCue>
                     </gx:Playlist>
                   </gx:Tour>
                 </Document>
@@ -447,119 +489,6 @@ final class SchemaValidationTest extends TestCase
                 </NetworkLinkControl>
                 <Document id="doc"><name>Doc</name></Document>
                 XML)],
-        ];
-    }
-
-    /**
-     * Fixtures whose writer output is known to be invalid, each with the libxml
-     * message it produces today and the id of its entry in temp/Improvements.md.
-     *
-     * @return array<string, array{string, string, string}> fixture, message, plan id
-     */
-    private static function invalidKmlOutput(): array
-    {
-        return [
-            'colour style order' => [self::kml(<<<XML
-                <Placemark>
-                  <Style id="s">
-                    <IconStyle><color>7f0000ff</color><colorMode>random</colorMode></IconStyle>
-                  </Style>
-                </Placemark>
-                XML),
-                "Element '{http://www.opengis.net/kml/2.2}color': This element is not expected",
-                'P0-2.5',
-            ],
-            'container style and schema order' => [self::kml(<<<XML
-                <Document id="doc">
-                  <name>Doc</name>
-                  <styleUrl>#shared</styleUrl>
-                  <Style id="shared"><IconStyle><color>7f0000ff</color></IconStyle></Style>
-                  <Region>
-                    <LatLonAltBox><north>10</north><south>-10</south><east>20</east><west>-20</west></LatLonAltBox>
-                    <Lod><minLodPixels>128</minLodPixels></Lod>
-                  </Region>
-                  <ExtendedData><Data name="a"><value>1</value></Data></ExtendedData>
-                  <Schema id="schema" name="S"><SimpleField type="string" name="s"/></Schema>
-                  <Folder id="folder"><name>Folder</name></Folder>
-                  <NetworkLink><name>Link</name><Link><href>https://example.com/x.kml</href></Link></NetworkLink>
-                </Document>
-                XML),
-                "Element '{http://www.opengis.net/kml/2.2}Style': This element is not expected",
-                'P0-2.7',
-            ],
-            'model children order' => [self::kml(<<<XML
-                <Placemark>
-                  <Model>
-                    <altitudeMode>absolute</altitudeMode>
-                    <Location><longitude>1</longitude><latitude>2</latitude><altitude>3</altitude></Location>
-                    <Orientation><heading>1</heading><tilt>2</tilt><roll>3</roll></Orientation>
-                    <Scale><x>1</x><y>2</y><z>3</z></Scale>
-                    <Link><href>model.dae</href></Link>
-                    <ResourceMap>
-                      <Alias><targetHref>day.png</targetHref><sourceHref>day-night/day.png</sourceHref></Alias>
-                    </ResourceMap>
-                  </Model>
-                </Placemark>
-                XML),
-                "Element '{http://www.opengis.net/kml/2.2}Location': This element is not expected",
-                'P0-2.6',
-            ],
-            'gx track leading fields' => [self::kml(<<<XML
-                <Placemark>
-                  <gx:Track>
-                    <extrude>0</extrude>
-                    <tessellate>1</tessellate>
-                    <gx:altitudeMode>relativeToSeaFloor</gx:altitudeMode>
-                    <when>2026-01-02T03:04:05Z</when>
-                    <when>2026-01-02T03:04:06Z</when>
-                    <gx:coord>1 2 3</gx:coord>
-                    <gx:coord>1.5 2.5 3.5</gx:coord>
-                    <gx:angles>10 20 30</gx:angles>
-                    <gx:angles>11 21 31</gx:angles>
-                  </gx:Track>
-                </Placemark>
-                XML),
-                "Element '{http://www.opengis.net/kml/2.2}extrude': This element is not expected",
-                'P0-2.8',
-            ],
-            'sound cue delayed start' => [self::kml(<<<XML
-                <Document>
-                  <gx:Tour>
-                    <gx:Playlist>
-                      <gx:SoundCue><href>sound.mp3</href><gx:delayedStart>2</gx:delayedStart></gx:SoundCue>
-                    </gx:Playlist>
-                  </gx:Tour>
-                </Document>
-                XML),
-                "Element '{http://www.google.com/kml/ext/2.2}duration': This element is not expected",
-                'P0-2.3',
-            ],
-            'tour feature fields after playlist' => [self::kml(<<<XML
-                <Document>
-                  <gx:Tour>
-                    <name>Tour</name>
-                    <visibility>1</visibility>
-                    <gx:Playlist><gx:Wait><gx:duration>3</gx:duration></gx:Wait></gx:Playlist>
-                  </gx:Tour>
-                </Document>
-                XML),
-                "Element '{http://www.opengis.net/kml/2.2}visibility': This element is not expected",
-                'P1-2.14',
-            ],
-            'viewer options inside a view' => [self::kml(<<<XML
-                <Placemark>
-                  <Camera>
-                    <gx:ViewerOptions><gx:option name="historicalImagery" enabled="1"/></gx:ViewerOptions>
-                    <longitude>1</longitude>
-                    <latitude>2</latitude>
-                    <altitudeMode>absolute</altitudeMode>
-                  </Camera>
-                  <Point><coordinates>1,2,3</coordinates></Point>
-                </Placemark>
-                XML),
-                "Element '{http://www.google.com/kml/ext/2.2}ViewerOptions': This element is not expected",
-                'P1-2.13',
-            ],
         ];
     }
 

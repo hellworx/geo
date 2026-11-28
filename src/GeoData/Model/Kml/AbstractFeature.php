@@ -31,6 +31,8 @@ abstract class AbstractFeature extends AbstractObject
     private ?XmlElement $description = null;
     private ?string $styleUrl = null;
     private ?StyleSelector $style = null;
+    /** @var list<StyleSelector> */
+    private array $styles = [];
     private ?TimePrimitive $timePrimitive = null;
     private ?AbstractView $view = null;
     private ?Region $region = null;
@@ -146,6 +148,24 @@ abstract class AbstractFeature extends AbstractObject
     public function setStyle(?StyleSelector $style): void
     {
         $this->style = $style;
+    }
+
+    public function addStyle(StyleSelector $style): void
+    {
+        $this->styles[] = $style;
+        if ($this->style === null) {
+            $this->style = $style;
+        }
+    }
+
+    /**
+     * All inline style selectors in document order.
+     *
+     * @return list<StyleSelector>
+     */
+    public function getStyles(): array
+    {
+        return $this->styles;
     }
 
     public function getTimePrimitive(): ?TimePrimitive
