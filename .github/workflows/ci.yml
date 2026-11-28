@@ -24,47 +24,8 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
           tools: composer:v2
-      # composer.lock is not committed, so CI always resolves for its own PHP.
+      # composer.lock is not committed, so CI resolves dependencies for its own PHP.
       - name: Install dependencies
         run: composer update --prefer-dist --no-progress
       - name: Run checks
         run: make check
-
-  tests-php80:
-    name: PHP 8.0
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.0'
-          coverage: none
-          extensions: zip
-          tools: composer:v2
-      - name: Install dependencies
-        run: composer update --prefer-dist --no-progress
-      - name: Run checks
-        run: |
-          make lint
-          make phpstan
-          make examples
-          composer validate --strict
-          # PHPUnit 9.6 has neither --display-* nor --fail-on-deprecation/notice;
-          # it already turns PHP notices, warnings and deprecations into test
-          # results, so --fail-on-warning keeps the same strictness.
-          php vendor/bin/phpunit --configuration phpunit-php80.xml.dist --fail-on-warning
-
-  coverage:
-    name: Coverage (PHP 8.1)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.1'
-          coverage: xdebug
-          tools: composer:v2
-      - name: Install dependencies
-        run: composer update --prefer-dist --no-progress
-      - name: Run coverage
-        run: make coverage

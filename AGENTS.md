@@ -10,7 +10,7 @@
 ## Project
 
 GeoData (`hellworx/geodata`) is a small, dependency free PHP library for
-geodata. PHP 8.0+, MIT, PSR-4. Spelling is `GeoData` everywhere.
+geodata. PHP 8.1+, MIT, PSR-4. Spelling is `GeoData` everywhere.
 
 Implemented: agnostic model, GeoJSON, GPX 1.1 (extension preservation and
 bounded-memory streaming read/write), KML 2.2/2.3 with gx, KMZ (secure archive
@@ -46,7 +46,7 @@ src/GeoData/
 
 ## Conventions and requirements
 
-- PHP 8.0 compatible: no readonly properties, no enums, no 8.1+ syntax.
+- PHP 8.1 is the floor: `readonly`, enums and other 8.1 syntax are allowed.
 - No third-party runtime Composer dependencies. `ext-json`, `ext-xmlreader`,
   and `ext-xmlwriter` are required and declared; `ext-zip` is suggested and
   required only for KMZ (`GeoData\KMZ\*` fails clearly without it).
@@ -75,9 +75,6 @@ make examples  # run all CLI examples against sample data
 make check     # test + lint + phpstan + examples + composer validate --strict
 ```
 
-CI (`.github/workflows/ci.yml`): `make check` on PHP 8.1-8.5, coverage on 8.1,
-and the same suite plus lint/phpstan/examples on PHP 8.0 (ubuntu-22.04 runner).
-PHPUnit 10+ needs PHP 8.1, so the 8.0 job resolves PHPUnit 9.6 and runs the
-suite with `phpunit-php80.xml.dist`; keep that file in sync with
-`phpunit.xml.dist`. `composer.lock` is not committed, so CI installs with
-`composer update` to resolve dev dependencies per PHP version.
+CI (`.github/workflows/ci.yml`): a single job that runs `make check` on PHP
+8.1-8.5. `make coverage` is local only. `composer.lock` is not committed, so CI
+installs with `composer update` to resolve dev dependencies per PHP version.

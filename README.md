@@ -3,7 +3,7 @@
 GeoData is a small, dependency free PHP library for geodata: GPX, GeoJSON,
 KML and KMZ.
 
-- PHP 8.0+, MIT, PSR-4
+- PHP 8.1+, MIT, PSR-4
 - No runtime Composer dependencies
 - Format agnostic model with lossless extension storage
 - Bounded-memory GPX streaming read and write
