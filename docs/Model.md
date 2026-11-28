@@ -8,7 +8,8 @@ writer accepts. It mixes three groups of data:
 - a typed KML tree (`Model\Kml\*`), hung off `Document::getKml()`.
 
 Readers only fill the parts their format has. Format specifics are in
-[GPX.md](GPX.md), [GeoJSON.md](GeoJSON.md) and [KML.md](KML.md).
+[GPX.md](GPX.md), [GeoJSON.md](GeoJSON.md) and [KML.md](KML.md); recipes for
+building and measuring documents are in [API.md](API.md#common-tasks).
 
 ## Document
 

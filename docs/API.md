@@ -39,6 +39,83 @@ $document = (new GeoJSONReader())->readFile('cities.geojson');
 $json = (new GeoJSONWriter())->writeString($document);
 ```
 
+## Common tasks
+
+Runnable versions live in `examples/`; the `read-*`, `create-*` and
+`track-length` scripts take no arguments and print what they found.
+
+### Read
+
+Only the class changes between formats; the document is the same type:
+
+```php
+use GeoData\GeoJSON\GeoJSONReader;
+use GeoData\GPX\GPXReader;
+use GeoData\KML\KMLReader;
+use GeoData\KMZ\KMZReader;
+
+$gpx = (new GPXReader())->readFile('ride.gpx');
+$geojson = (new GeoJSONReader())->readFile('cities.geojson');
+$kml = (new KMLReader())->readFile('waypoints.kml');
+$kmz = (new KMZReader())->readFile('map.kmz');
+```
+
+GPS objects are `getWaypoints()`, `getRoutes()` and `getTracks()`; GeoJSON data
+is `getFeatures()`; KML features are below `getKml()`.
+
+### Write
+
+```php
+use GeoData\GPX\GPXWriter;
+
+(new GPXWriter())->writeFile($gpx, 'copy.gpx');
+$xml = (new GPXWriter())->writeString($gpx);
+```
+
+### Build from scratch
+
+`Position` is longitude, latitude, optional altitude; every list is added to
+one item at a time:
+
+```php
+use GeoData\Model\Document;
+use GeoData\Model\GPS\Track;
+use GeoData\Model\GPS\TrackPoint;
+use GeoData\Model\GPS\TrackSegment;
+use GeoData\Model\Geometry\Position;
+
+$document = new Document();
+$document->setCreator('my-app');
+
+$track = new Track();
+$track->setName('Morning ride');
+$segment = new TrackSegment();
+$segment->addPoint(new TrackPoint(new Position(19.9372, 50.0614, 205.0)));
+$track->addSegment($segment);
+$document->addTrack($track);
+```
+
+A GeoJSON document is the same container with typed features:
+
+```php
+use GeoData\Model\Feature;
+use GeoData\Model\Geometry\Point;
+
+$document->addFeature(new Feature(new Point(new Position(19.9372, 50.0614)), (object) ['name' => 'Start']));
+```
+
+### Measure
+
+```php
+use GeoData\Algorithm\Distance;
+use GeoData\Algorithm\Simplify;
+use GeoData\Algorithm\Statistics;
+
+$statistics = Statistics::analyze($document);   // counts, lengths, bounds, times, speeds
+$metres = Distance::track($track);              // segments summed, never joined
+$kept = Simplify::positions($lineString->getPositions(), 10.0);
+```
+
 ## GPX streaming
 
 Whole-document `readFile()` materializes every point. `stream()` yields array

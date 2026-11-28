@@ -18,12 +18,19 @@ bounded-memory streaming read/write), KML 2.2/2.3 with gx, KMZ (secure archive
 handling and lazy resources), and distance/coordinate/statistics/
 simplification algorithms.
 
-Documentation lives in `docs/` and is deliberately short: `README.md` is the
-index, `Model.md` the shared model, `API.md` readers/writers/streaming/
-algorithms, and `GPX.md`, `GeoJSON.md`, `KML.md` the format semantics (mapping,
-preservation, validation). The root `README.md` is a quick start plus the docs
-map. Keep docs in sync with the code, document the public API only, and let
-PHPDoc stay the per-method reference; doc snippets must match real signatures.
+The root `README.md` is the only readme and the entry point: it answers
+"what is this?", gives one short recipe per task, maps the guides and lists the
+guarantees, limitations and examples. `docs/` is deliberately short and holds
+the guides: `Model.md` the shared model, `API.md` common tasks plus
+readers/writers/streaming/algorithms, and `GPX.md`, `GeoJSON.md`, `KML.md` the
+format semantics (mapping, preservation, validation). Keep docs in sync with
+the code, document the public API only, and let PHPDoc stay the per-method
+reference; doc snippets must match real signatures.
+
+Examples are small and self-contained: the basics (`read-*`, `create-*`,
+`track-length`) read `examples/data/` and take no arguments and print
+human-readable text; tools take explicit input and output paths. Every example
+runs in `make examples`.
 
 - Source: `src/GeoData` (namespace `GeoData\`)
 - Tests: `test/GeoData/Test` (namespace `Tests\GeoData\`), PHPUnit
