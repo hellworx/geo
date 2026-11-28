@@ -15,8 +15,14 @@ geodata. PHP 8.1+, MIT, PSR-4. Spelling is `GeoData` everywhere.
 Implemented: agnostic model, GeoJSON, GPX 1.1 (extension preservation and
 bounded-memory streaming read/write), KML 2.2/2.3 with gx, KMZ (secure archive
 handling and lazy resources), and distance/coordinate/statistics/
-simplification algorithms. Format documentation lives in `docs/GPX.md`,
-`docs/GeoJSON.md` and `docs/KML.md`; keep it short and update it with the code.
+simplification algorithms.
+
+Documentation lives in `docs/` and is deliberately short: `README.md` is the
+index, `Model.md` the shared model, `API.md` readers/writers/streaming/
+algorithms, and `GPX.md`, `GeoJSON.md`, `KML.md` the format semantics (mapping,
+preservation, validation). The root `README.md` is a quick start plus the docs
+map. Keep docs in sync with the code, document the public API only, and let
+PHPDoc stay the per-method reference; doc snippets must match real signatures.
 
 - Source: `src/GeoData` (namespace `GeoData\`)
 - Tests: `test/GeoData/Test` (namespace `Tests\GeoData\`), PHPUnit

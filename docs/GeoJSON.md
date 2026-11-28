@@ -2,6 +2,9 @@
 
 ## Mapping
 
+Objects are the shared [model classes](Model.md); GeoJSON adds no geometry types
+of its own.
+
 | GeoJSON | Model |
 |---|---|
 | Geometry | `Model\Geometry\*` (Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, GeometryCollection) |

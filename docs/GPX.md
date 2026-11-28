@@ -1,8 +1,8 @@
 # GPX 1.1
 
 GPX is read into and written from the format-neutral `Model\Document`, which
-keeps GPX-specific structure in the `Model\GPS` classes. Output is strict
-GPX 1.1.
+keeps GPX-specific structure in the [`Model\GPS` classes](Model.md#gps-objects).
+Output is strict GPX 1.1.
 
 ## Mapping
 
@@ -41,45 +41,12 @@ $hr = TrackPointExtension::heartRate($extension);
 
 ## Streaming
 
-`readFile()` / `readString()` build a complete `Document`. Use `stream()` for
-bounded-memory processing of large files:
-
-```php
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
-
-foreach ((new Reader())->stream('huge.gpx') as $event) {
-    if ($event->getName() === StreamEvent::TRACK_POINT) {
-        $point = $event->getValue();
-    }
-}
-```
-
-Events: `documentStart`, `metadata`, `waypoint`, `routeStart`, `routePoint`,
-`routeEnd`, `trackStart`, `trackSegmentStart`, `trackPoint`,
-`trackSegmentEnd`, `trackEnd`, `documentEnd`. Points are emitted, never
-accumulated.
-
-`Writer` writes incrementally with `start()` (file) or `startString()` (memory),
-then `writeMetadata()`, `writeWaypoint()`, `startRoute()`/`writeRoutePoint()`/
-`endRoute()`, `startTrack()`/`startSegment()`/`writeTrackPoint()`/
-`endSegment()`/`endTrack()`, and `end()`. Calls are validated against GPX
-document order and throw `LogicException` out of order.
-
-`Writer::newStream()` returns a `StreamWriter` that applies reader events:
-
-```php
-use GeoData\GPX\Reader;
-use GeoData\GPX\Writer;
-
-$writer = new Writer();
-$writer->start('copy.gpx', 'my-app');
-$stream = $writer->newStream();
-foreach ((new Reader())->stream('huge.gpx') as $event) {
-    $stream->apply($event);
-}
-$writer->end();
-```
+Both directions stream, which keeps memory bounded above 100 MiB:
+`Reader::stream()` emits points one at a time, and `Writer::newStream()` applies
+those events again, so copy and filter passes never build a full document. The
+event list, the incremental writer order and examples are in
+[API.md](API.md#gpx-streaming). Full-document `readFile()` / `readString()` and
+`writeFile()` / `writeString()` use the same parsing and writing core.
 
 ## Validation
 

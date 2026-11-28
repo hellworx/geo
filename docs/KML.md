@@ -26,6 +26,10 @@ which holds the root namespace declarations, an optional
 Every typed object also models identity (`id`, `targetId`), common feature
 fields, and the relevant `gx` variants.
 
+KML has its own geometry classes, because KML adds `extrude`, `tessellate` and
+`altitudeMode`, but they share `Model\Geometry\Position`. See
+[Model.md](Model.md#kml-tree).
+
 ## Preservation
 
 Anything not modelled is kept as generic XML instead of being dropped:
@@ -82,12 +86,7 @@ caps.
 deterministic name order. The main entry name must end in `.kml`. Resource keys
 must match the hrefs used by the KML; links are never rewritten implicitly. A
 document read from KMZ copies its original resources when none are supplied.
-
-```php
-$kmz = (new GeoData\KMZ\Reader())->readFile('map.kmz');
-$png = $kmz->getKml()?->getResources()?->read('images/ground.png');
-(new GeoData\KMZ\Writer())->writeFile($kmz, 'copy.kmz');
-```
+Usage, the resource API and the size caps are in [API.md](API.md#kmz-resources).
 
 KMZ requires `ext-zip`; the rest of the library does not.
 
