@@ -1,0 +1,36 @@
+{
+    "name": "hellworx/geodata",
+    "description": "GeoData is a small, dependency free PHP library for GPX, KML, KMZ and GeoJSON data",
+    "type": "library",
+    "homepage": "https://github.com/hellworx/geodata",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Lukasz Cepowski",
+            "email": "lukasz@cepowski.com",
+            "homepage": "https://cepowski.com"
+        }
+    ],
+    "support": {
+        "email": "lukasz@cepowski.com",
+        "source": "https://github.com/hellworx/geodata",
+        "issues": "https://github.com/hellworx/geodata/issues"
+    },
+    "require": {
+        "php": ">=8.0 <9.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5 || ^11.5",
+        "phpstan/phpstan": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "GeoData\\": "src/GeoData"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\GeoData\\": "test/Tests/GeoData"
+        }
+    }
+}
