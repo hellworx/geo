@@ -121,6 +121,33 @@ class SimplifyTest extends TestCase
         $this->assertCount(2, $simplified->getPositions());
     }
 
+    public function testLineStringHelperPreservesGeometryMetadata(): void
+    {
+        $line = new LineString([
+            new Position(0.0, 0.0),
+            new Position(0.0001, 0.0),
+            new Position(0.0002, 0.0),
+        ]);
+        $line->setBoundingBox(new \GeoData\Model\Geometry\BoundingBox([-0.5, -0.5, 0.5, 0.5]));
+        $line->setForeignMember('note', 'keep');
+
+        $simplified = Simplify::lineString($line, 5.0);
+
+        $this->assertSame([-0.5, -0.5, 0.5, 0.5], $simplified->getBoundingBox()?->toArray());
+        $this->assertSame('keep', $simplified->getForeignMembers()['note']);
+    }
+
+    public function testKeepsAntipodalDetourWithNonDegenerateBaseline(): void
+    {
+        $positions = [
+            new Position(0.0, 0.0),
+            new Position(180.0, 0.0),
+            new Position(10.0, 0.0),
+        ];
+
+        $this->assertSame([0, 1, 2], Simplify::indices($positions, 1000.0));
+    }
+
     public function testRejectsNegativeTolerance(): void
     {
         $this->expectException(\InvalidArgumentException::class);

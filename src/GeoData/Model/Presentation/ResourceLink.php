@@ -2,20 +2,26 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Model\Extension\ExtensionBag;
+
 /**
  * A KML or gx Link/Icon resource reference, including the refresh fields that
  * KML attaches to Link and Icon elements.
  */
 final class ResourceLink
 {
-    public const REFRESH_ALWAYS = 'always';
+    public const REFRESH_ONCHANGE = 'onChange';
     public const REFRESH_ONINTERVAL = 'onInterval';
     public const REFRESH_ONEXPIRE = 'onExpire';
+    /** @deprecated Not part of KML; kept for compatibility. */
+    public const REFRESH_ALWAYS = 'always';
+    /** @deprecated Not part of KML; kept for compatibility. */
     public const REFRESH_ONREQUEST = 'onRequest';
     public const VIEW_REFRESH_NEVER = 'never';
     public const VIEW_REFRESH_ONREQUEST = 'onRequest';
     public const VIEW_REFRESH_ON_STOP = 'onStop';
     public const VIEW_REFRESH_ON_REGION = 'onRegion';
+    /** @deprecated Not part of KML; kept for compatibility. */
     public const VIEW_REFRESH_ON_VISIBILITY = 'onVisibility';
 
     private string $href;
@@ -30,11 +36,12 @@ final class ResourceLink
     private ?int $gxY;
     private ?int $gxW;
     private ?int $gxH;
+    private ExtensionBag $unknown;
 
     public function __construct(
         string $href,
         ?string $refreshMode = null,
-        float $refreshInterval = 60.0,
+        float $refreshInterval = 4.0,
         ?string $viewRefreshMode = null,
         float $viewRefreshTime = 4.0,
         ?float $viewBoundScale = null,
@@ -47,7 +54,7 @@ final class ResourceLink
     ) {
         if ($refreshMode !== null && !in_array(
             $refreshMode,
-            [self::REFRESH_ALWAYS, self::REFRESH_ONINTERVAL, self::REFRESH_ONEXPIRE, self::REFRESH_ONREQUEST],
+            [self::REFRESH_ONCHANGE, self::REFRESH_ONINTERVAL, self::REFRESH_ONEXPIRE, self::REFRESH_ALWAYS, self::REFRESH_ONREQUEST],
             true
         )) {
             throw new \InvalidArgumentException('Invalid KML refreshMode.');
@@ -71,9 +78,11 @@ final class ResourceLink
         if ($viewRefreshTime < 0.0) {
             throw new \InvalidArgumentException('KML viewRefreshTime must not be negative.');
         }
+        // gx:w and gx:h may be -1, meaning unspecified.
         foreach (['gxX' => $gxX, 'gxY' => $gxY, 'gxW' => $gxW, 'gxH' => $gxH] as $name => $value) {
-            if ($value !== null && $value < 0) {
-                throw new \InvalidArgumentException(sprintf('KML Link %s must not be negative.', $name));
+            $minimum = ($name === 'gxW' || $name === 'gxH') ? -1 : 0;
+            if ($value !== null && $value < $minimum) {
+                throw new \InvalidArgumentException(sprintf('KML Link %s must not be below %d.', $name, $minimum));
             }
         }
 
@@ -89,6 +98,7 @@ final class ResourceLink
         $this->gxY = $gxY;
         $this->gxW = $gxW;
         $this->gxH = $gxH;
+        $this->unknown = new ExtensionBag();
     }
 
     public function getHref(): string
@@ -149,5 +159,10 @@ final class ResourceLink
     public function getGxH(): ?int
     {
         return $this->gxH;
+    }
+
+    public function getUnknown(): ExtensionBag
+    {
+        return $this->unknown;
     }
 }

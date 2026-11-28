@@ -515,6 +515,121 @@ class GPXTest extends TestCase
         $this->assertStringNotContainsString('lon="0"', $xml);
     }
 
+    public function testExtensionPrefixCollisionProducesWellFormedXml(): void
+    {
+        $xml = '<gpx version="1.1" creator="x" xmlns="' . self::CORE . '"><extensions>'
+            . '<root xmlns="urn:a" xmlns:ns1="urn:b" ns1:kind="x"/>'
+            . '</extensions></gpx>';
+
+        $document = $this->reader->readString($xml);
+        $written = $this->writer->writeString($document);
+
+        // Re-reading proves the output is well formed and namespace-correct.
+        $roundTripped = $this->reader->readString($written);
+        $root = $roundTripped->getExtensions()->first();
+        $this->assertNotNull($root);
+        $this->assertSame('urn:a', $root->getNamespace());
+        $this->assertSame('x', $root->getAttribute('kind', 'urn:b'));
+    }
+
+    public function testNamespaceAttributeSharingDefaultNamespaceStaysValid(): void
+    {
+        $xml = '<gpx version="1.1" creator="x" xmlns="' . self::CORE . '"><extensions>'
+            . '<e xmlns="urn:a" xmlns:q="urn:a" q:k="1">v</e>'
+            . '</extensions></gpx>';
+
+        $document = $this->reader->readString($xml);
+        $written = $this->writer->writeString($document);
+
+        $roundTripped = $this->reader->readString($written);
+        $element = $roundTripped->getExtensions()->first();
+        $this->assertNotNull($element);
+        $this->assertSame('urn:a', $element->getNamespace());
+        $this->assertSame('1', $element->getAttribute('k', 'urn:a'));
+    }
+
+    public function testNoNamespaceExtensionKeepsEmptyNamespace(): void
+    {
+        $xml = '<gpx version="1.1" creator="x" xmlns="' . self::CORE . '"><extensions>'
+            . '<plain xmlns="">v</plain>'
+            . '</extensions></gpx>';
+
+        $document = $this->reader->readString($xml);
+        $written = $this->writer->writeString($document);
+        $this->assertStringContainsString('<plain xmlns="">v</plain>', $written);
+
+        $element = $this->reader->readString($written)->getExtensions()->first();
+        $this->assertNotNull($element);
+        $this->assertSame('', $element->getNamespace());
+        $this->assertSame('v', $element->getText());
+    }
+
+    public function testWriterIsReusableAfterValidationFailure(): void
+    {
+        $invalid = new \GeoData\Model\Document();
+        // GPX forbids longitude 180 exactly, so this fails during writing.
+        $invalid->addWaypoint(new Waypoint(new Position(180.0, 2.0)));
+
+        try {
+            $this->writer->writeString($invalid);
+            $this->fail('Expected a validation failure.');
+        } catch (\InvalidArgumentException) {
+            // Expected.
+        }
+
+        $valid = new \GeoData\Model\Document();
+        $valid->addWaypoint(new Waypoint(new Position(1.0, 2.0)));
+        $output = $this->writer->writeString($valid);
+        $this->assertStringContainsString('lon="1.0"', $output);
+    }
+
+    public function testWriterRejectsNestedRoute(): void
+    {
+        $this->writer->startString();
+        $this->writer->startRoute(new \GeoData\Model\GPS\Route());
+
+        $this->expectException(\LogicException::class);
+        $this->writer->startRoute(new \GeoData\Model\GPS\Route());
+    }
+
+    public function testWriterRejectsTrackInsideRoute(): void
+    {
+        $this->writer->startString();
+        $this->writer->startRoute(new \GeoData\Model\GPS\Route());
+
+        $this->expectException(\LogicException::class);
+        $this->writer->startTrack(new Track());
+    }
+
+    public function testWriterRejectsDuplicateRootExtensions(): void
+    {
+        $this->writer->startString();
+        $this->writer->writeExtensions(new \GeoData\Model\Extension\ExtensionBag());
+
+        $this->expectException(\LogicException::class);
+        $this->writer->writeExtensions(new \GeoData\Model\Extension\ExtensionBag());
+    }
+
+    public function testRejectsPartialEmail(): void
+    {
+        $this->expectException(ParseException::class);
+        $this->reader->readString(
+            '<gpx version="1.1" creator="x" xmlns="' . self::CORE . '">'
+            . '<metadata><author><email id="a"/></author></metadata></gpx>'
+        );
+    }
+
+    public function testWriterRejectsPartialEmail(): void
+    {
+        $document = new \GeoData\Model\Document();
+        $metadata = new \GeoData\Model\Metadata();
+        $metadata->setAuthor(new \GeoData\Model\Person(null, 'a', null));
+        $document->setMetadata($metadata);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->writer->writeString($document);
+    }
+
     private function coreDocument(): string
     {
         return <<<'XML'

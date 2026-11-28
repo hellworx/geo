@@ -166,37 +166,61 @@ final class GxTrack extends AbstractGeometry
     {
         $whens = [];
         $coords = [];
-        $angles = [];
-        $arrays = [];
+        /** @var list<GxAngle|null> $angleValues */
+        $angleValues = [];
+        /** @var array<string, array<int, string>> $arrayValues */
+        $arrayValues = [];
+        $pointIndex = 0;
 
         foreach ($track->getSegments() as $segment) {
             foreach ($segment->getPoints() as $point) {
-                $whens[] = new KmlTime(self::pointTimeText($point->getTime(), $point->getTimeString()) ?? '1970-01-01T00:00:00Z');
+                $timeText = self::pointTimeText($point->getTime(), $point->getTimeString());
+                if ($timeText === null) {
+                    throw new \InvalidArgumentException(
+                        'A gx:Track needs a timestamp for every point; convert untimed segments to LineString.'
+                    );
+                }
+                $whens[] = new KmlTime($timeText);
                 $position = $point->getPosition();
                 $coords[] = new GxCoord($position->getLongitude(), $position->getLatitude(), $position->getAltitude());
-                $angle = self::findAngle($point->getExtensions());
-                $angles[] = $angle ?? new GxAngle(0.0, 0.0, 0.0);
+                $angleValues[] = self::findAngle($point->getExtensions());
                 foreach ($point->getExtensions()->findByNamespace(TimeStamp::NS_GX) as $extension) {
                     if ($extension->getLocalName() !== 'SimpleArrayData' || $extension->getAttribute('name') === null) {
                         continue;
                     }
                     $name = (string) $extension->getAttribute('name');
-                    $values = $arrays[$name] ?? [];
+                    $offset = 0;
                     foreach ($extension->getChildren() as $child) {
                         if ($child instanceof XmlElement && $child->getLocalName() === 'value') {
-                            $values[] = $child->getText();
+                            $arrayValues[$name][$pointIndex + $offset] = $child->getText();
+                            $offset++;
                         }
                     }
-                    $arrays[$name] = $values;
                 }
+                $pointIndex++;
             }
         }
 
-        if ($arrays !== []) {
-            $arrayData = [];
-            foreach ($arrays as $name => $values) {
-                $arrayData[] = new GxSimpleArrayData($name, $values);
+        // Only keep complete angle sets and arrays: gx:Track needs one entry per
+        // coordinate, and padding would invent data.
+        $angles = [];
+        if ($angleValues !== [] && count(array_filter($angleValues)) === count($angleValues)) {
+            /** @var list<GxAngle> $angles */
+            $angles = $angleValues;
+        }
+
+        $arrayData = [];
+        foreach ($arrayValues as $name => $values) {
+            if (count($values) !== $pointIndex) {
+                continue;
             }
+            ksort($values);
+            if (array_keys($values) !== range(0, $pointIndex - 1)) {
+                continue;
+            }
+            $arrayData[] = new GxSimpleArrayData($name, array_values($values));
+        }
+        if ($arrayData !== []) {
             $extendedData = new ExtendedData($extendedData?->getData() ?? [], [new SchemaData(null, [], $arrayData)]);
         }
 
@@ -237,7 +261,7 @@ final class GxTrack extends AbstractGeometry
             return $timeString;
         }
         if ($time !== null) {
-            return $time->format('Y-m-d\TH:i:s\Z');
+            return $time->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
         }
 
         return null;

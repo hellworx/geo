@@ -53,7 +53,14 @@ final class CoordinateParser
     private static function component(array $matches, int $index, string $original): array
     {
         $offset = $index * 5;
-        $hemisphere = strtoupper((string) ($matches[1 + $offset] ?? $matches[5 + $offset] ?? ''));
+        $leading = strtoupper((string) ($matches[1 + $offset] ?? ''));
+        $trailing = strtoupper((string) ($matches[5 + $offset] ?? ''));
+        if ($leading !== '' && $trailing !== '' && ($leading !== $trailing)) {
+            throw new \InvalidArgumentException(
+                sprintf('Conflicting hemisphere suffixes in coordinate "%s".', $original)
+            );
+        }
+        $hemisphere = $leading !== '' ? $leading : $trailing;
 
         $degreesText = trim((string) ($matches[2 + $offset] ?? '0'));
         $degrees = (float) $degreesText;

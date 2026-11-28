@@ -25,14 +25,11 @@ $source = (new Reader())->readFile($argv[1]);
 $gpx = new Document();
 $gpx->setCreator('hellworx/geodata');
 
-foreach ($source->getFeatures() as $feature) {
-    $geometry = $feature->getGeometry();
-    if ($geometry === null) {
-        continue;
-    }
-    $name = $feature->getProperty('name');
-    $name = is_string($name) ? $name : null;
-
+/**
+ * Appends one geometry, and every part of a collection, to the GPX document.
+ */
+function addGeometry(Document $gpx, Geometry $geometry, ?string $name): void
+{
     foreach (geometryParts($geometry) as $part) {
         if ($part instanceof Point) {
             $waypoint = new Waypoint($part->getPosition());
@@ -49,6 +46,20 @@ foreach ($source->getFeatures() as $feature) {
             $gpx->addTrack($track);
         }
     }
+}
+
+foreach ($source->getFeatures() as $feature) {
+    $geometry = $feature->getGeometry();
+    if ($geometry === null) {
+        continue;
+    }
+    $name = $feature->getProperty('name');
+    addGeometry($gpx, $geometry, is_string($name) ? $name : null);
+}
+
+// A GeoJSON root may be a bare geometry rather than a FeatureCollection.
+if ($source->getGeometry() !== null) {
+    addGeometry($gpx, $source->getGeometry(), null);
 }
 
 (new Writer())->writeFile($gpx, $argv[2]);

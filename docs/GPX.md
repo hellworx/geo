@@ -69,6 +69,9 @@ document order and throw `LogicException` out of order.
 `Writer::newStream()` returns a `StreamWriter` that applies reader events:
 
 ```php
+use GeoData\GPX\Reader;
+use GeoData\GPX\Writer;
+
 $writer = new Writer();
 $writer->start('copy.gpx', 'my-app');
 $stream = $writer->newStream();

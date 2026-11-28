@@ -43,15 +43,21 @@ Anything not modelled is kept as generic XML instead of being dropped:
   extra ordinates are retained. Longitudes use `[-180, 180]`, latitudes
   `[-90, 90]`.
 - `Presentation\Color` keeps the source `aabbggrr` digit order and offers
-  channel accessors plus `Color::fromRgba()`.
+  channel accessors plus `Color::fromRgba()`. A six-digit web colour is
+  accepted and written as the opaque `aabbggrr` equivalent.
+- KML 2.3 core-namespace `Track`, `MultiTrack`, `coord`, `angles` and
+  `SimpleArrayData` are read into the same models as their gx spellings and
+  written back with the `gx` prefix.
 - Partial dates (`yyyy`, `yyyy-mm`, `yyyy-mm-dd`) are preserved verbatim by
   `Presentation\KmlTime`; only complete timestamps expose `DateTimeImmutable`.
 - `gx:Track` maps to GPS with `GxTrack::toTrack()` / `fromTrack()`: full
   timestamps become point times; partial dates, angles and
   `gx:SimpleArrayData` stay as `gx` extensions on the matching point.
+  `fromTrack()` requires a timestamp on every point.
 - `KML\Converter` maps whole documents to/from GPS for the examples. It is
   intentionally lossy; styles, views, regions, overlays, folders, tours and
-  ExtendedData have no GPX/GeoJSON counterpart.
+  ExtendedData have no GPX/GeoJSON counterpart. GPS track segments are converted
+  one by one, so gaps stay gaps.
 
 ## KMZ
 
@@ -66,13 +72,16 @@ first nested `.kml`. It rejects:
 
 Nothing is extracted to disk. `Model\Data\ResourceRepository` is attached to
 `KmlRoot::getResources()` and reads entries lazily; `resolve()` maps relative
-hrefs inside the archive and refuses to escape it. External HTTP(S) links stay
-external.
+hrefs (including percent-encoded ones) inside the archive and refuses to escape
+it. External HTTP(S) links stay external. This lazy behaviour applies to
+`readFile()`; `readString()` must materialize the archive in memory because its
+temporary backing file cannot outlive the call, subject to the configured size
+caps.
 
 `KMZ\Writer` stores the KML as `doc.kml` plus explicitly supplied resources in
-deterministic name order. Resource keys must match the hrefs used by the KML;
-links are never rewritten implicitly. A document read from KMZ copies its
-original resources when none are supplied.
+deterministic name order. The main entry name must end in `.kml`. Resource keys
+must match the hrefs used by the KML; links are never rewritten implicitly. A
+document read from KMZ copies its original resources when none are supplied.
 
 ```php
 $kmz = (new GeoData\KMZ\Reader())->readFile('map.kmz');
@@ -88,6 +97,12 @@ KMZ requires `ext-zip`; the rest of the library does not.
   `xsi:schemaLocation` never fetched.
 - Wrong root, trailing content, invalid numbers/booleans/colors, missing
   required geometry and invalid timestamps raise
-  `GeoData\Exception\ParseException`.
+  `GeoData\Exception\ParseException`. Full timestamps must match the XSD
+  dateTime form (seconds required) and be real calendar dates.
 - Output validates XML 1.0 characters and finite numbers.
+- Standard spellings are honoured: `Update/targetHref`, Schema field
+  `displayName` and `ItemIcon/href` are child elements; `refreshMode`
+  accepts `onChange`, `onInterval` and `onExpire`.
+- Elements in foreign namespaces are never consumed as core KML, even when
+  the local name matches.
 - No remote resource is ever fetched; links stay strings.

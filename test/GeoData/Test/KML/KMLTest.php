@@ -362,6 +362,312 @@ final class KMLTest extends TestCase
         $this->assertStringContainsString('>10<', $output);
     }
 
+    public function testForeignNamespaceChildIsPreservedNotConsumedAsCoreKml(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '" xmlns:v="urn:vendor"><Placemark><Point>'
+            . '<v:coordinates>9,9</v:coordinates><coordinates>1,2</coordinates>'
+            . '</Point></Placemark></kml>'
+        );
+        $placemark = $document->getKml()?->getFeatures()[0];
+        $this->assertInstanceOf(Placemark::class, $placemark);
+        $point = $placemark->getGeometry();
+        $this->assertInstanceOf(Point::class, $point);
+        $this->assertSame(1.0, $point->getPosition()->getLongitude());
+        $this->assertSame(2.0, $point->getPosition()->getLatitude());
+        $this->assertSame('v', $point->getUnknown()->first()?->getPrefix());
+
+        $output = $this->writer->writeString($document);
+        $this->assertStringContainsString('v:coordinates', $output);
+        $this->assertStringContainsString('9,9', $output);
+    }
+
+    public function testPreservesTimePrimitiveIdentityAndUnknownChildren(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '" xmlns:gx="' . self::GX . '"><Placemark><TimeStamp id="t1" targetId="t2">'
+            . '<when>2026-01-02T03:04:05Z</when><gx:extra>whole</gx:extra>'
+            . '</TimeStamp></Placemark></kml>'
+        );
+        $time = $document->getKml()?->getFeatures()[0]->getTimePrimitive();
+        $this->assertInstanceOf(TimeStamp::class, $time);
+        $this->assertSame('t1', $time->getId());
+        $this->assertSame('t2', $time->getTargetId());
+        $this->assertSame('whole', $time->getUnknown()->first()?->getText());
+
+        $output = $this->writer->writeString($document);
+        $this->assertStringContainsString('id="t1"', $output);
+        $this->assertStringContainsString('targetId="t2"', $output);
+        $this->assertStringContainsString('gx:extra', $output);
+        $this->assertStringContainsString('whole', $output);
+    }
+
+    public function testPreservesNamespacedAttributesOnDescription(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><Placemark>'
+            . '<description xmlns:v="urn:vendor" v:kind="note">hello</description>'
+            . '</Placemark></kml>'
+        );
+        $description = $document->getKml()?->getFeatures()[0]->getDescription();
+        $this->assertNotNull($description);
+        $this->assertSame('note', $description->getAttribute('kind', 'urn:vendor'));
+
+        $output = $this->writer->writeString($document);
+        $this->assertStringContainsString('v:kind="note"', $output);
+        $this->assertStringContainsString('>hello<', $output);
+
+        $roundTripped = $this->reader->readString($output);
+        $this->assertSame(
+            'note',
+            $roundTripped->getKml()?->getFeatures()[0]->getDescription()?->getAttribute('kind', 'urn:vendor')
+        );
+    }
+
+    public function testPreservesNamespacedAttributesOnBalloonText(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><Placemark><Style><BalloonStyle>'
+            . '<text xmlns:v="urn:vendor" v:kind="note">hello</text>'
+            . '</BalloonStyle></Style></Placemark></kml>'
+        );
+        $placemark = $document->getKml()?->getFeatures()[0];
+        $this->assertInstanceOf(Placemark::class, $placemark);
+        $style = $placemark->getStyle();
+        $this->assertInstanceOf(Style::class, $style);
+        $operand = $style->getOperands()[0];
+        $this->assertInstanceOf(BalloonStyle::class, $operand);
+        $this->assertSame('note', $operand->getText()?->getAttribute('kind', 'urn:vendor'));
+
+        $output = $this->writer->writeString($document);
+        $this->assertStringContainsString('v:kind="note"', $output);
+    }
+
+    public function testConvertsMultiSegmentTrackWithoutBridgingGaps(): void
+    {
+        $gps = new \GeoData\Model\Document();
+        $track = new \GeoData\Model\GPS\Track();
+        $first = new \GeoData\Model\GPS\TrackSegment([
+            new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0)),
+        ]);
+        $second = new \GeoData\Model\GPS\TrackSegment([
+            new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(30.0, 40.0)),
+        ]);
+        $track->addSegment($first);
+        $track->addSegment($second);
+        $gps->addTrack($track);
+
+        $kml = \GeoData\KML\Converter::fromGps($gps);
+        $container = $kml->getKml()?->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $geometry = $container->getFeatures()[0]->getGeometry();
+        $this->assertInstanceOf(MultiGeometry::class, $geometry);
+        $this->assertCount(2, $geometry->getGeometries());
+        $this->assertSame(1.0, $geometry->getGeometries()[0]->getPositions()[0]->getLongitude());
+        $this->assertSame(30.0, $geometry->getGeometries()[1]->getPositions()[0]->getLongitude());
+    }
+
+    public function testConverterFallsBackToLineStringWhenTimestampsAreIncomplete(): void
+    {
+        $gps = new \GeoData\Model\Document();
+        $track = new \GeoData\Model\GPS\Track();
+        $segment = new \GeoData\Model\GPS\TrackSegment();
+        $timed = new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0));
+        $timed->setTime(new \DateTimeImmutable('2026-01-02T03:04:05Z'));
+        $segment->addPoint($timed);
+        $segment->addPoint(new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(3.0, 4.0)));
+        $track->addSegment($segment);
+        $gps->addTrack($track);
+
+        $kml = \GeoData\KML\Converter::fromGps($gps);
+        $container = $kml->getKml()?->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+        $geometry = $container->getFeatures()[0]->getGeometry();
+        $this->assertInstanceOf(LineString::class, $geometry);
+        $this->assertCount(2, $geometry->getPositions());
+    }
+
+    public function testRejectsGxTrackFromUntimedPoints(): void
+    {
+        $track = new \GeoData\Model\GPS\Track();
+        $track->addSegment(new \GeoData\Model\GPS\TrackSegment([
+            new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0)),
+        ]));
+
+        $this->expectException(\InvalidArgumentException::class);
+        GxTrack::fromTrack($track);
+    }
+
+    public function testReadsStandardUpdateTargetHrefChild(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><NetworkLinkControl><Update>'
+            . '<targetHref>https://example.com/feed.kml</targetHref>'
+            . '<Change><Placemark targetId="pm"><visibility>0</visibility></Placemark></Change>'
+            . '</Update></NetworkLinkControl></kml>'
+        );
+        $update = $document->getKml()?->getNetworkLinkControl()?->getUpdate();
+        $this->assertNotNull($update);
+        $this->assertSame('https://example.com/feed.kml', $update->getTargetHref());
+        $this->assertCount(1, $update->getGroups());
+
+        $output = $this->writer->writeString($document);
+        $this->assertStringContainsString('<targetHref>https://example.com/feed.kml</targetHref>', $output);
+    }
+
+    public function testReadsStandardItemIconHref(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><Document><Style id="s"><ListStyle>'
+            . '<ItemIcon><state>open</state><href>open.png</href></ItemIcon>'
+            . '</ListStyle></Style></Document></kml>'
+        );
+        $operand = $document->getKml()?->getFeatures()[0]->getStyles()[0]->getOperands()[0];
+        $this->assertInstanceOf(ListStyle::class, $operand);
+        $this->assertSame('open.png', $operand->getItemIcons()[0]->getIcon()->getLink()->getHref());
+
+        $output = $this->writer->writeString($document);
+        $this->assertMatchesRegularExpression(
+            '#<ItemIcon>\s*<state>open</state>\s*<href>open\.png</href>\s*</ItemIcon>#',
+            $output
+        );
+    }
+
+    public function testReadsStandardSimpleFieldDisplayNameChild(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><Document><Schema name="s" id="schema">'
+            . '<SimpleField type="int" name="hr"><displayName>Heart rate</displayName></SimpleField>'
+            . '</Schema></Document></kml>'
+        );
+        $schema = $document->getKml()?->getFeatures()[0]->getSchemas()[0];
+        $this->assertSame('Heart rate', $schema->getFields()[0]->getDisplayName());
+
+        $output = $this->writer->writeString($document);
+        $this->assertStringContainsString('<displayName>Heart rate</displayName>', $output);
+        $this->assertStringNotContainsString('displayName="Heart rate"', $output);
+    }
+
+    public function testGxTourPrimitivesUsePrefixedFields(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '" xmlns:gx="' . self::GX . '"><Document><gx:Tour><gx:Playlist>'
+            . '<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>'
+            . '<Camera><longitude>1</longitude><latitude>2</latitude></Camera></gx:FlyTo>'
+            . '<gx:TourControl><gx:playMode>pause</gx:playMode></gx:TourControl>'
+            . '</gx:Playlist></gx:Tour></Document></kml>'
+        );
+        $output = $this->writer->writeString($document);
+
+        $this->assertStringContainsString('<gx:duration>5.0</gx:duration>', $output);
+        $this->assertStringContainsString('<gx:flyToMode>smooth</gx:flyToMode>', $output);
+        $this->assertStringContainsString('<gx:playMode>pause</gx:playMode>', $output);
+    }
+
+    public function testSoundCueReadsCoreHref(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '" xmlns:gx="' . self::GX . '"><Document><gx:Tour><gx:Playlist>'
+            . '<gx:SoundCue><href>sound.mp3</href></gx:SoundCue>'
+            . '</gx:Playlist></gx:Tour></Document></kml>'
+        );
+        $tour = $document->getKml()?->getFeatures()[0]->getTours()[0];
+        $primitive = $tour->getPlaylist()?->getPrimitives()[0];
+        $this->assertInstanceOf(\GeoData\Model\Kml\SoundCue::class, $primitive);
+        $this->assertSame('sound.mp3', $primitive->getHref());
+    }
+
+    public function testAcceptsRefreshModeOnChange(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><Placemark><Icon>'
+            . '<href>x.png</href><refreshMode>onChange</refreshMode>'
+            . '</Icon></Placemark></kml>'
+        );
+        $this->assertNull($document->getKml()?->getFeatures()[0]->getGeometry());
+        $this->assertStringContainsString('onChange', $this->writer->writeString($document));
+    }
+
+    public function testRejectsImpossibleAndIncompleteTimestamps(): void
+    {
+        foreach (['2026-02-30T10:00:00Z', '2026-01-02T03:04Z'] as $value) {
+            try {
+                $this->reader->readString(
+                    '<kml xmlns="' . self::KML . '"><Placemark><TimeStamp><when>'
+                    . $value . '</when></TimeStamp></Placemark></kml>'
+                );
+                $this->fail('Expected rejection of ' . $value);
+            } catch (ParseException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testRejectsInvalidXmlCharactersInArrayValues(): void
+    {
+        $array = new \GeoData\Model\Data\GxSimpleArrayData('hr', ["bad\x01value"]);
+        $extended = new ExtendedData([], [new \GeoData\Model\Data\SchemaData(null, [], [$array])]);
+        $gx = new GxTrack(
+            [new \GeoData\Model\Presentation\KmlTime('2026-01-02T03:04:05Z')],
+            [new \GeoData\Model\Kml\Geometry\GxCoord(1.0, 2.0, 3.0)],
+            [],
+            $extended
+        );
+        $placemark = new Placemark();
+        $placemark->setGeometry($gx);
+        $document = new \GeoData\Model\Document();
+        $document->setRootType('KML');
+        $document->setKml(new \GeoData\Model\Kml\KmlRoot([$placemark]));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->writer->writeString($document);
+    }
+
+    public function testGxTrackFromTrackDoesNotFabricateAngles(): void
+    {
+        $track = new \GeoData\Model\GPS\Track();
+        $segment = new \GeoData\Model\GPS\TrackSegment();
+        $point = new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0));
+        $point->setTime(new \DateTimeImmutable('2026-01-02T03:04:05Z'));
+        $segment->addPoint($point);
+        $track->addSegment($segment);
+
+        $gx = GxTrack::fromTrack($track);
+
+        $this->assertSame([], $gx->getAngles());
+    }
+
+    public function testReadsKml23CoreTrack(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::KML . '"><Placemark><Track>'
+            . '<when>2026-01-02T03:04:05Z</when>'
+            . '<coord>1 2 3</coord><angles>10 20 30</angles>'
+            . '</Track></Placemark></kml>'
+        );
+        $track = $document->getKml()?->getFeatures()[0]->getGeometry();
+        $this->assertInstanceOf(GxTrack::class, $track);
+        $this->assertCount(1, $track->getWhens());
+        $this->assertCount(1, $track->getCoords());
+        $this->assertCount(1, $track->getAngles());
+    }
+
+    public function testWritesSixDigitColorAsOpaqueAabbggrr(): void
+    {
+        $color = new \GeoData\Model\Presentation\Color('112233');
+        $poly = new PolyStyle($color, null, null, null);
+
+        $document = new \GeoData\Model\Document();
+        $document->setRootType('KML');
+        $placemark = new Placemark();
+        $placemark->setStyle(new Style(null, null, null, [$poly]));
+        $document->setKml(new \GeoData\Model\Kml\KmlRoot([$placemark]));
+
+        $output = $this->writer->writeString($document);
+        // rrggbb 112233 -> opaque aabbggrr ff332211.
+        $this->assertStringContainsString('<color>ff332211</color>', $output);
+    }
+
     public function testRejectsInvalidColor(): void
     {
         $this->expectException(ParseException::class);

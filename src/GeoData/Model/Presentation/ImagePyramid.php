@@ -19,7 +19,7 @@ final class ImagePyramid
         ?int $tileSize = null,
         ?int $maxWidth = null,
         ?int $maxHeight = null,
-        string $gridOrigin = self::GRID_UPPER_LEFT
+        string $gridOrigin = self::GRID_LOWER_LEFT
     ) {
         foreach (['tileSize' => $tileSize, 'maxWidth' => $maxWidth, 'maxHeight' => $maxHeight] as $name => $value) {
             if ($value !== null && $value < 0) {

@@ -155,6 +155,20 @@ class CoordinateTest extends TestCase
         $this->assertSame('0°0\'0.00"N, 0°0\'0.00"E', CoordinateFormatter::format($position, CoordinateFormatter::DMS, 2));
     }
 
+    public function testRejectsConflictingHemispheres(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        CoordinateParser::parse('N50S, E20');
+    }
+
+    public function testAcceptsRepeatedConsistentHemisphere(): void
+    {
+        $position = CoordinateParser::parse('N50N, E20E');
+
+        $this->assertSame(50.0, $position->getLatitude());
+        $this->assertSame(20.0, $position->getLongitude());
+    }
+
     public function testRejectsUnknownFormat(): void
     {
         $this->expectException(\InvalidArgumentException::class);

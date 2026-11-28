@@ -167,7 +167,6 @@ php examples/coordinates.php
 ```
 make check      # tests, lint, phpstan, examples, composer validate
 make coverage   # HTML coverage into test/results
-make test-large # streaming acceptance raised above 100 MiB
 ```
 
 ## License

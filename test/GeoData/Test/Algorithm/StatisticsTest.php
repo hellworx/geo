@@ -215,6 +215,24 @@ class StatisticsTest extends TestCase
         $this->assertGreaterThanOrEqual(0.0, $result->getStoppedSeconds());
     }
 
+    public function testAverageSpeedDoesNotExceedMaximumAcrossSimultaneousTracks(): void
+    {
+        $start = new \DateTimeImmutable('2026-01-01T10:00:00Z');
+        $document = new Document();
+
+        foreach ([1.0, 2.0] as $latitude) {
+            $segment = new TrackSegment();
+            $segment->addPoint($this->point(0.0, $latitude, 0.0, $start));
+            $segment->addPoint($this->point(0.001, $latitude, 0.0, $start->modify('+60 seconds')));
+            $document->addTrack(new Track([$segment]));
+        }
+
+        $result = Statistics::analyze($document);
+
+        $this->assertNotNull($result->getMaxSpeed());
+        $this->assertLessThanOrEqual($result->getMaxSpeed(), $result->getAverageSpeed());
+    }
+
     public function testStationaryTimedSequenceReportsZeroSpeed(): void
     {
         $segment = new TrackSegment();

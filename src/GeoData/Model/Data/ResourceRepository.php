@@ -95,6 +95,9 @@ final class ResourceRepository
         if (!is_string($contents)) {
             throw new GeoDataException(sprintf('Unable to read KMZ resource "%s".', $name));
         }
+        if (strlen($contents) > $this->maxEntryBytes) {
+            throw new GeoDataException(sprintf('KMZ resource "%s" exceeds the size limit.', $name));
+        }
 
         return $contents;
     }
@@ -106,13 +109,22 @@ final class ResourceRepository
     public function resolve(string $href): ?string
     {
         $href = trim($href);
-        if ($href === '' || preg_match('#^[a-z][a-z0-9+.-]*:#i', $href) === 1) {
+        if ($href === '') {
             return null;
         }
 
         // Strip query string and fragment; they are not archive entry names.
         $href = preg_split('/[?#]/', $href)[0] ?? '';
-        if ($href === '' || str_starts_with($href, '/') || str_contains($href, '\\')) {
+        if ($href === '') {
+            return null;
+        }
+
+        // Hrefs are URI references: percent escapes decode to entry names.
+        $href = rawurldecode($href);
+        if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $href) === 1) {
+            return null;
+        }
+        if (str_starts_with($href, '/') || str_contains($href, '\\')) {
             return null;
         }
 

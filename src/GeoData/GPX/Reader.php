@@ -552,6 +552,9 @@ final class Reader implements ReaderInterface
                 } elseif ($reader->localName === 'email') {
                     $emailId = $reader->getAttribute('id');
                     $emailDomain = $reader->getAttribute('domain');
+                    if ($emailId === null || $emailDomain === null) {
+                        throw new ParseException('A GPX email requires both id and domain attributes.');
+                    }
                     $this->skipElement($reader);
                 } elseif ($reader->localName === 'link') {
                     $links[] = $this->parseLink($reader);

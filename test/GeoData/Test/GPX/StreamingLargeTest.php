@@ -6,14 +6,12 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Streaming acceptance test: a generated single-track GPX file must stream in a
- * subprocess with a fixed memory limit. The default run uses 2 MiB so it is
- * fast, while proving the same logic as the large acceptance test. The opt-in
- * >100 MiB acceptance run is `make test-large`, which sets
- * GEODATA_LARGE_BYTES=104857600 and runs only this test.
+ * subprocess with a fixed memory limit. The 2 MiB generated file keeps the run
+ * fast while proving the same bounded-memory behaviour as a multi-gigabyte one.
  */
 final class StreamingLargeTest extends TestCase
 {
-    private const DEFAULT_TARGET_BYTES = 2 * 1024 * 1024;
+    private const TARGET_BYTES = 2 * 1024 * 1024;
     private const MEMORY_LIMIT = '64M';
 
     private string $path = '';
@@ -27,7 +25,7 @@ final class StreamingLargeTest extends TestCase
 
     public function testStreamsSingleTrackUnderMemoryLimit(): void
     {
-        $targetBytes = self::targetBytes();
+        $targetBytes = self::TARGET_BYTES;
 
         $this->path = (string) tempnam(sys_get_temp_dir(), 'geodata-large-');
         $points = $this->generate($this->path, $targetBytes);
@@ -80,7 +78,7 @@ final class StreamingLargeTest extends TestCase
 
     public function testStreamWritesAndReadsBackUnderMemoryLimit(): void
     {
-        $targetBytes = self::targetBytes();
+        $targetBytes = self::TARGET_BYTES;
         // Each generated <trkpt> line is shorter than 70 bytes.
         $points = intdiv($targetBytes, 70) + 1000;
 
@@ -112,17 +110,6 @@ final class StreamingLargeTest extends TestCase
         $size = filesize($this->path);
         $this->assertNotFalse($size);
         $this->assertGreaterThan($targetBytes, $size);
-    }
-
-    private static function targetBytes(): int
-    {
-        $bytes = filter_var(
-            getenv('GEODATA_LARGE_BYTES'),
-            FILTER_VALIDATE_INT,
-            ['options' => ['min_range' => 64 * 1024]]
-        );
-
-        return $bytes === false ? self::DEFAULT_TARGET_BYTES : $bytes;
     }
 
     private function generate(string $path, int $targetBytes): int

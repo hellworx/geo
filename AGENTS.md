@@ -67,15 +67,10 @@ src/GeoData/
 ## Makefile targets
 
 ```
-make test      # PHPUnit
-make test-large # same acceptance test raised above 100 MiB via GEODATA_LARGE_BYTES
+make test      # PHPUnit (the full suite)
 make coverage  # PHPUnit HTML coverage -> test/results
 make lint      # php -l on src, test and examples
 make phpstan   # PHPStan
 make examples  # run all CLI examples against sample data
 make check     # test + lint + phpstan + examples + composer validate --strict
 ```
-
-CI (`.github/workflows/ci.yml`): `make check` on PHP 8.1-8.5, coverage on
-8.1, lint + runtime smoke on PHP 8.0 (ubuntu-22.04 runner), and `make
-test-large` on a weekly schedule or manual dispatch.

@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Model\Extension\ExtensionBag;
+
 /**
  * One KML StyleMap Pair. A pair references a style by URL, embeds a style, or
  * does neither, which is a valid "no style" mapping.
@@ -14,6 +16,7 @@ final class Pair
     private string $key;
     private ?string $styleUrl;
     private ?StyleSelector $styleSelector;
+    private ExtensionBag $unknown;
 
     public function __construct(string $key, ?string $styleUrl = null, ?StyleSelector $styleSelector = null)
     {
@@ -27,6 +30,7 @@ final class Pair
         $this->key = $key;
         $this->styleUrl = $styleUrl;
         $this->styleSelector = $styleSelector;
+        $this->unknown = new ExtensionBag();
     }
 
     public function getKey(): string
@@ -42,5 +46,10 @@ final class Pair
     public function getStyleSelector(): ?StyleSelector
     {
         return $this->styleSelector;
+    }
+
+    public function getUnknown(): ExtensionBag
+    {
+        return $this->unknown;
     }
 }

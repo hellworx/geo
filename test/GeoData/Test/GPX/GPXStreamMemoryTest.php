@@ -5,9 +5,9 @@ namespace Tests\GeoData\GPX;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Normal-CI regression guard: a generated multi-megabyte track must stream in a
+ * Fast regression guard: a generated multi-megabyte track must stream in a
  * subprocess with a fixed low memory limit. The size-parametrized acceptance
- * test is StreamingLargeTest; make test-large raises it above 100 MiB.
+ * test is StreamingLargeTest.
  */
 final class GPXStreamMemoryTest extends TestCase
 {

@@ -448,4 +448,26 @@ JSON);
 
         $this->assertSame([], $decoded['features']);
     }
+
+    public function testKeepsExteriorRingWindingAcrossAntimeridian(): void
+    {
+        // Counter-clockwise on the sphere: 179E -> 179W -> 179W/1N -> 179E/1N.
+        $ring = new LinearRing([
+            new Position(179.0, 0.0),
+            new Position(-179.0, 0.0),
+            new Position(-179.0, 1.0),
+            new Position(179.0, 1.0),
+            new Position(179.0, 0.0),
+        ]);
+        $document = new Document();
+        $document->setRootType('Geometry');
+        $document->setGeometry(new Polygon([$ring]));
+
+        $decoded = json_decode($this->writer->writeString($document), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(
+            [[179.0, 0.0], [-179.0, 0.0], [-179.0, 1.0], [179.0, 1.0], [179.0, 0.0]],
+            $decoded['coordinates'][0]
+        );
+    }
 }

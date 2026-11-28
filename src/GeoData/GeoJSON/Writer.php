@@ -370,20 +370,31 @@ final class Writer implements WriterInterface
     private function isCounterClockwise(LinearRing $ring): bool
     {
         $positions = $ring->getPositions();
-        $area = 0.0;
-        for ($index = 0; $index + 1 < count($positions); $index++) {
-            $x1 = $positions[$index]->getLongitude();
-            $y1 = $positions[$index]->getLatitude();
-            $x2 = $positions[$index + 1]->getLongitude();
-            $y2 = $positions[$index + 1]->getLatitude();
+        $count = count($positions);
+        if ($count < 2) {
+            return false;
+        }
 
-            $delta = $x2 - $x1;
+        // Unwrap the whole ring into one continuous longitude sequence so
+        // antimeridian-crossing edges do not flip the computed signed area.
+        $xs = [];
+        $xs[] = $positions[0]->getLongitude();
+        for ($index = 1; $index < $count; $index++) {
+            $delta = $positions[$index]->getLongitude() - $positions[$index - 1]->getLongitude();
             if ($delta > 180.0) {
                 $delta -= 360.0;
             } elseif ($delta < -180.0) {
                 $delta += 360.0;
             }
-            $x2 = $x1 + $delta;
+            $xs[] = $xs[$index - 1] + $delta;
+        }
+
+        $area = 0.0;
+        for ($index = 0; $index + 1 < $count; $index++) {
+            $x1 = $xs[$index];
+            $y1 = $positions[$index]->getLatitude();
+            $x2 = $xs[$index + 1];
+            $y2 = $positions[$index + 1]->getLatitude();
 
             $area += $x1 * $y2 - $x2 * $y1;
         }

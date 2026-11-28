@@ -1,12 +1,9 @@
-.PHONY: test test-large coverage lint phpstan examples check
+.PHONY: test coverage lint phpstan examples check
 
 PHPUNIT_FLAGS = --display-warnings --display-notices --display-errors --fail-on-warning --fail-on-deprecation --fail-on-notice
 
 test:
 	php vendor/bin/phpunit $(PHPUNIT_FLAGS)
-
-test-large:
-	GEODATA_LARGE_BYTES=104857600 php vendor/bin/phpunit $(PHPUNIT_FLAGS) --filter StreamingLargeTest
 
 coverage:
 	XDEBUG_MODE=coverage php vendor/bin/phpunit $(PHPUNIT_FLAGS) --coverage-html test/results

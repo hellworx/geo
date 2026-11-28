@@ -175,11 +175,11 @@ final class KMZTest extends TestCase
         $zip = new \ZipArchive();
         $this->assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
         $zip->setPassword('secret');
+        $zip->addFromString('doc.kml', '<kml xmlns="' . self::KML . '"/>');
         if (!$zip->setEncryptionName('doc.kml', \ZipArchive::EM_AES_256)) {
             $zip->close();
             $this->markTestSkipped('Encrypted ZIP entries are not supported by this libzip.');
         }
-        $zip->addFromString('doc.kml', '<kml xmlns="' . self::KML . '"/>');
         $zip->close();
 
         $this->expectException(ParseException::class);
@@ -193,6 +193,55 @@ final class KMZTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         (new Writer())->writeFile($document, $path, ['../evil.png' => 'x']);
+    }
+
+    public function testRejectsTotalSizeOverLimit(): void
+    {
+        $path = $this->tempFile('total.kmz');
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+        $zip->addFromString('doc.kml', '<kml xmlns="' . self::KML . '"/>');
+        $zip->addFromString('extra.txt', str_repeat('x', 100));
+        $zip->close();
+
+        $this->expectException(ParseException::class);
+        (new Reader(134217728, 64))->readFile($path);
+    }
+
+    public function testRejectsSuspiciousCompressionRatio(): void
+    {
+        $path = $this->tempFile('ratio.kmz');
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+        $zip->addFromString('doc.kml', '<kml xmlns="' . self::KML . '"/>');
+        $zip->addFromString('zeros.bin', str_repeat("\0", 2 * 1024 * 1024));
+        $zip->close();
+
+        $this->expectException(ParseException::class);
+        (new Reader(134217728, 536870912, 4096, 10))->readFile($path);
+    }
+
+    public function testWriterRejectsMainEntryWithoutKmlExtension(): void
+    {
+        $document = (new KmlReader())->readString('<kml xmlns="' . self::KML . '"/>');
+        $path = $this->tempFile('wrong-main.kmz');
+
+        $this->expectException(\InvalidArgumentException::class);
+        (new Writer())->writeFile($document, $path, [], 'main.txt');
+    }
+
+    public function testResolvesPercentEncodedHref(): void
+    {
+        $repository = new \GeoData\Model\Data\ResourceRepository(
+            '',
+            'doc.kml',
+            ['images/a b.png' => 1],
+            10,
+            ['images/a b.png' => 'x']
+        );
+
+        $this->assertSame('images/a b.png', $repository->resolve('images/a%20b.png'));
+        $this->assertNull($repository->resolve('https://example.com/a%20b.png'));
     }
 
     public function testResourceRepositoryRejectsMissingAndOversizedReads(): void

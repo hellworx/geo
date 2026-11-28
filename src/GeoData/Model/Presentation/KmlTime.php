@@ -30,12 +30,28 @@ final class KmlTime
             return;
         }
 
+        if (preg_match(
+            '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/',
+            $trimmed,
+            $matches
+        ) !== 1) {
+            throw new \InvalidArgumentException(sprintf('Invalid KML timestamp "%s".', $trimmed));
+        }
+        if (!checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])
+            || (int) $matches[4] > 23
+            || (int) $matches[5] > 59
+            || (int) $matches[6] > 60
+        ) {
+            throw new \InvalidArgumentException(sprintf('Invalid KML timestamp "%s".', $trimmed));
+        }
+
         try {
             $dateTime = new \DateTimeImmutable($trimmed);
         } catch (\Exception $exception) {
             throw new \InvalidArgumentException(sprintf('Invalid KML timestamp "%s".', $trimmed), 0, $exception);
         }
-        if (preg_match('/^\d{4}-\d{2}-\d{2}T/', $trimmed) !== 1) {
+        $errors = \DateTimeImmutable::getLastErrors();
+        if (is_array($errors) && ($errors['warning_count'] > 0 || $errors['error_count'] > 0)) {
             throw new \InvalidArgumentException(sprintf('Invalid KML timestamp "%s".', $trimmed));
         }
 

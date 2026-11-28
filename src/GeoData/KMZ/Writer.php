@@ -33,6 +33,9 @@ final class Writer implements WriterInterface
             throw new \InvalidArgumentException(sprintf('Cannot write KMZ to the directory "%s".', $path));
         }
         $this->assertSafeName($mainEntry);
+        if (preg_match('/\.kml$/i', $mainEntry) !== 1) {
+            throw new \InvalidArgumentException('The KMZ main entry name must end in .kml.');
+        }
 
         $kml = (new KmlWriter())->writeString($document);
         $resources = $this->prepareResources($document, $resources, $mainEntry);
@@ -42,6 +45,7 @@ final class Writer implements WriterInterface
             throw new \RuntimeException(sprintf('Unable to create KMZ archive "%s".', $path));
         }
 
+        $failure = null;
         try {
             if (!$archive->addFromString($mainEntry, $kml)) {
                 throw new \RuntimeException(sprintf('Unable to add "%s" to the KMZ archive.', $mainEntry));
@@ -52,8 +56,15 @@ final class Writer implements WriterInterface
                     throw new \RuntimeException(sprintf('Unable to add "%s" to the KMZ archive.', $name));
                 }
             }
-        } finally {
-            $archive->close();
+        } catch (\Throwable $exception) {
+            $failure = $exception;
+        }
+
+        if (!$archive->close() && $failure === null) {
+            $failure = new \RuntimeException(sprintf('Unable to finalize KMZ archive "%s".', $path));
+        }
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 

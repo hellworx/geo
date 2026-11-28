@@ -130,7 +130,9 @@ final class Statistics
             $elevation['loss'],
             $timeStats['maxSpeed'] ?? ($timeStats['timed'] ? 0.0 : null),
             $timeStats['timed']
-                ? ($movingSeconds > 0 ? $timeStats['timedDistance'] / $movingSeconds : 0.0)
+                ? ($timeStats['movingIntervalSeconds'] > 0
+                    ? $timeStats['timedDistance'] / $timeStats['movingIntervalSeconds']
+                    : 0.0)
                 : null
         );
     }
@@ -138,7 +140,7 @@ final class Statistics
     /**
      * @param list<GpsPoint> $points
      * @param array{min: float|null, max: float|null, gain: float, loss: float, previous: float|null} $elevation
-     * @param array{start: \DateTimeImmutable|null, end: \DateTimeImmutable|null, timed: bool, intervals: array<int, array{float, float}>, timedDistance: float, maxSpeed: float|null} $timeStats
+     * @param array{start: \DateTimeImmutable|null, end: \DateTimeImmutable|null, timed: bool, intervals: array<int, array{float, float}>, timedDistance: float, movingIntervalSeconds: float, maxSpeed: float|null} $timeStats
      * @param list<Position> $positions
      */
     private static function accumulateSequence(
@@ -168,6 +170,7 @@ final class Statistics
                     $stepDistance = Distance::between($previous, $position, $method);
                     if ($stepDistance > 0) {
                         $timeStats['timedDistance'] += $stepDistance;
+                        $timeStats['movingIntervalSeconds'] += $deltaSeconds;
                         $startSeconds = (float) $previousTime->getTimestamp() + (int) $previousTime->format('u') / 1_000_000;
                         $endSeconds = (float) $time->getTimestamp() + (int) $time->format('u') / 1_000_000;
                         $timeStats['intervals'][] = [$startSeconds, $endSeconds];
@@ -190,7 +193,7 @@ final class Statistics
 
     /**
      * @param array{min: float|null, max: float|null, gain: float, loss: float, previous: float|null} $elevation
-     * @param array{start: \DateTimeImmutable|null, end: \DateTimeImmutable|null, timed: bool, intervals: array<int, array{float, float}>, timedDistance: float, maxSpeed: float|null} $timeStats
+     * @param array{start: \DateTimeImmutable|null, end: \DateTimeImmutable|null, timed: bool, intervals: array<int, array{float, float}>, timedDistance: float, movingIntervalSeconds: float, maxSpeed: float|null} $timeStats
      */
     private static function addTimeAndElevation(GpsPoint $point, array &$elevation, array &$timeStats): void
     {
@@ -256,7 +259,7 @@ final class Statistics
     }
 
     /**
-     * @return array{start: \DateTimeImmutable|null, end: \DateTimeImmutable|null, timed: bool, intervals: array<int, array{float, float}>, timedDistance: float, maxSpeed: float|null}
+     * @return array{start: \DateTimeImmutable|null, end: \DateTimeImmutable|null, timed: bool, intervals: array<int, array{float, float}>, timedDistance: float, movingIntervalSeconds: float, maxSpeed: float|null}
      */
     private static function timeAccumulator(): array
     {
@@ -266,6 +269,7 @@ final class Statistics
             'timed' => false,
             'intervals' => [],
             'timedDistance' => 0.0,
+            'movingIntervalSeconds' => 0.0,
             'maxSpeed' => null,
         ];
     }

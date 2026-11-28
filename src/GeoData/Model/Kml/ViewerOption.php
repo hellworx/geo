@@ -3,19 +3,24 @@
 namespace GeoData\Model\Kml;
 
 /**
- * One gx:option in gx:ViewerOptions.
+ * One gx:option in gx:ViewerOptions. The gx schema requires only a name and
+ * allows an optional enabled flag; type/value are kept for compatibility with
+ * older nonstandard documents.
  */
 final class ViewerOption
 {
-    private string $type;
+    private ?string $type;
     private string $name;
     private ?string $value;
     private ?bool $enabled;
 
-    public function __construct(string $type, string $name, ?string $value = null, ?bool $enabled = null)
+    public function __construct(?string $type, string $name, ?string $value = null, ?bool $enabled = null)
     {
-        if (trim($type) === '' || trim($name) === '') {
-            throw new \InvalidArgumentException('A gx:option requires a type and a name.');
+        if (trim($name) === '') {
+            throw new \InvalidArgumentException('A gx:option requires a name.');
+        }
+        if ($type !== null && trim($type) === '') {
+            throw new \InvalidArgumentException('A gx:option type must not be empty.');
         }
 
         $this->type = $type;
@@ -24,7 +29,7 @@ final class ViewerOption
         $this->enabled = $enabled;
     }
 
-    public function getType(): string
+    public function getType(): ?string
     {
         return $this->type;
     }

@@ -57,54 +57,117 @@ final class XmlTreeWriter
     public function writeElement(\XMLWriter $writer, XmlElement $element, array &$declared, string $fieldPrefix): void
     {
         $namespace = $element->getNamespace();
-        $prefix = $element->getPrefix();
+
+        /*
+         * Resolve every prefix binding before writing: the declarations
+         * recorded on the element, the element namespace and each attribute
+         * namespace. A prefix may be declared at most once on an element, so
+         * a recorded prefix that collides with an inherited binding of a
+         * different namespace is remapped to a fresh prefix.
+         */
+        $scope = $declared;
+        $bindings = [];
+        /** @var array<string, string> $remaps old prefix to replacement prefix */
+        $remaps = [];
+
+        $claim = function (string $ns, ?string $preferred) use (&$scope, &$bindings): string {
+            $existing = array_search($ns, $scope, true);
+            if (is_string($existing)) {
+                return $existing;
+            }
+            if ($preferred !== null && $preferred !== '' && !array_key_exists($preferred, $scope)) {
+                $scope[$preferred] = $ns;
+                $bindings[$preferred] = $ns;
+
+                return $preferred;
+            }
+            $prefix = $this->prefixFor($ns, $scope);
+            $scope[$prefix] = $ns;
+            $bindings[$prefix] = $ns;
+
+            return $prefix;
+        };
+
+        // A namespaced attribute can never use the default namespace prefix.
+        $claimAttribute = function (string $ns, ?string $preferred) use (&$scope, &$bindings, $claim): string {
+            $prefix = $claim($ns, $preferred);
+            if ($prefix !== '') {
+                return $prefix;
+            }
+            $prefix = $this->prefixFor($ns, $scope);
+            $scope[$prefix] = $ns;
+            $bindings[$prefix] = $ns;
+
+            return $prefix;
+        };
+
+        foreach ($element->getNamespaces() as $recordedPrefix => $recordedNamespace) {
+            if ($recordedNamespace === '') {
+                // An empty binding is an undeclaration, handled below.
+                continue;
+            }
+            if (($scope[$recordedPrefix] ?? null) === $recordedNamespace) {
+                continue;
+            }
+            if (array_key_exists($recordedPrefix, $scope)) {
+                // The prefix already carries another namespace here; remap.
+                $remaps[$recordedPrefix] = $claim($recordedNamespace, null);
+                continue;
+            }
+            $scope[$recordedPrefix] = $recordedNamespace;
+            $bindings[$recordedPrefix] = $recordedNamespace;
+        }
 
         if ($namespace === '') {
-            $prefix = '';
+            // Keep the element in no namespace even when an ancestor declared
+            // a default namespace, unless it already is the empty namespace.
+            if (($scope[''] ?? '') !== '') {
+                $scope[''] = '';
+                $bindings[''] = '';
+            }
+            $elementPrefix = '';
         } else {
-            $prefix = $prefix ?? $this->prefixFor($namespace);
+            $elementPrefix = $claim($namespace, $element->getPrefix());
         }
 
-        $writer->startElement($prefix === '' ? $element->getLocalName() : $prefix . ':' . $element->getLocalName());
-
-        if (($declared[$prefix] ?? null) !== $namespace) {
-            $writer->writeAttribute($prefix === '' ? 'xmlns' : 'xmlns:' . $prefix, $namespace);
-            $declared[$prefix] = $namespace;
+        $attributePrefixes = [];
+        foreach ($element->getAttributes() as $index => $attribute) {
+            $attributeNamespace = $attribute->getNamespace();
+            if ($attributeNamespace === null) {
+                continue;
+            }
+            $attributePrefix = $attribute->getPrefix();
+            if ($attributePrefix !== null && $attributePrefix !== '' && isset($remaps[$attributePrefix])) {
+                $attributePrefixes[$index] = $remaps[$attributePrefix];
+                continue;
+            }
+            $attributePrefixes[$index] = $claimAttribute($attributeNamespace, $attributePrefix);
         }
 
-        foreach ($element->getNamespaces() as $declaredPrefix => $declaredNamespace) {
-            if (($declared[$declaredPrefix] ?? null) === $declaredNamespace) {
+        $writer->startElement(
+            $elementPrefix === '' ? $element->getLocalName() : $elementPrefix . ':' . $element->getLocalName()
+        );
+
+        foreach ($bindings as $prefix => $boundNamespace) {
+            $writer->writeAttribute($prefix === '' ? 'xmlns' : 'xmlns:' . $prefix, $boundNamespace);
+        }
+
+        foreach ($element->getAttributes() as $index => $attribute) {
+            $value = $attribute->getValue();
+            $this->assertValidString($value, $fieldPrefix . ' attribute');
+            if ($attribute->getNamespace() === null) {
+                $writer->writeAttribute($attribute->getLocalName(), $this->rewriteQNames($value, $remaps));
                 continue;
             }
             $writer->writeAttribute(
-                $declaredPrefix === '' ? 'xmlns' : 'xmlns:' . $declaredPrefix,
-                $declaredNamespace
+                $attributePrefixes[$index] . ':' . $attribute->getLocalName(),
+                $this->rewriteQNames($value, $remaps)
             );
-            $declared[$declaredPrefix] = $declaredNamespace;
-        }
-
-        foreach ($element->getAttributes() as $attribute) {
-            $this->assertValidString($attribute->getValue(), $fieldPrefix . ' attribute');
-            $attributeNamespace = $attribute->getNamespace();
-            if ($attributeNamespace === null) {
-                $writer->writeAttribute($attribute->getLocalName(), $attribute->getValue());
-                continue;
-            }
-
-            $attributePrefix = $attribute->getPrefix();
-            if ($attributePrefix === null || $attributePrefix === '') {
-                $attributePrefix = $this->prefixFor($attributeNamespace);
-            }
-            if (($declared[$attributePrefix] ?? null) !== $attributeNamespace) {
-                $writer->writeAttribute('xmlns:' . $attributePrefix, $attributeNamespace);
-                $declared[$attributePrefix] = $attributeNamespace;
-            }
-            $writer->writeAttribute($attributePrefix . ':' . $attribute->getLocalName(), $attribute->getValue());
         }
 
         foreach ($element->getChildren() as $child) {
             if ($child instanceof XmlElement) {
-                $childScope = $declared;
+                $childScope = $scope;
                 $this->writeElement($writer, $child, $childScope, $fieldPrefix);
             } else {
                 $this->assertValidString($child, $fieldPrefix . ' text');
@@ -136,14 +199,44 @@ final class XmlTreeWriter
         $writer->writeAttribute($name, $value);
     }
 
-    private function prefixFor(string $namespace): string
+    /**
+     * Rewrites QName prefixes in an attribute value when a recorded prefix had
+     * to be remapped to a different one.
+     *
+     * @param array<string, string> $remaps old prefix to replacement prefix
+     */
+    private function rewriteQNames(string $value, array $remaps): string
     {
-        if (!isset($this->prefixes[$namespace])) {
-            $this->counter++;
-            $this->prefixes[$namespace] = 'ns' . $this->counter;
+        if ($remaps === []) {
+            return $value;
+        }
+        foreach ($remaps as $old => $replacement) {
+            if ($old === $replacement) {
+                continue;
+            }
+            $value = (string) preg_replace('/(?<![\w.-])' . preg_quote($old, '/') . ':/', $replacement . ':', $value);
         }
 
-        return $this->prefixes[$namespace];
+        return $value;
+    }
+
+    /**
+     * @param array<string, string> $scope prefix to namespace URI visible on the element
+     */
+    private function prefixFor(string $namespace, array $scope): string
+    {
+        $prefix = $this->prefixes[$namespace] ?? null;
+        if ($prefix !== null && !array_key_exists($prefix, $scope)) {
+            return $prefix;
+        }
+
+        do {
+            $this->counter++;
+            $prefix = 'ns' . $this->counter;
+        } while (array_key_exists($prefix, $scope));
+        $this->prefixes[$namespace] = $prefix;
+
+        return $prefix;
     }
 
     private function assertValidString(string $value, string $field): void

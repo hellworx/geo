@@ -591,7 +591,7 @@ final class Writer implements WriterInterface
     {
         $writer = $this->startObject('gx:MultiTrack', $multiTrack);
         $this->writeElementText('altitudeMode', $multiTrack->getAltitudeMode());
-        $this->writeBool('interpolate', $multiTrack->getInterpolate());
+        $this->writeBool('gx:interpolate', $multiTrack->getInterpolate());
         foreach ($multiTrack->getTracks() as $track) {
             $this->writeGxTrack($track);
         }
@@ -664,6 +664,14 @@ final class Writer implements WriterInterface
         $isGx = $time->getNamespace() === self::NS_GX;
         $name = ($isGx ? 'gx:' : '') . $time->getElementName();
         $writer->startElement($name);
+        if ($time->getId() !== null) {
+            $this->assertValidString($time->getId(), 'id');
+            $writer->writeAttribute('id', $time->getId());
+        }
+        if ($time->getTargetId() !== null) {
+            $this->assertValidString($time->getTargetId(), 'targetId');
+            $writer->writeAttribute('targetId', $time->getTargetId());
+        }
         if ($time instanceof TimeStamp) {
             $this->writeElementText('when', $time->getWhen()->getText());
         } elseif ($time instanceof TimeSpan) {
@@ -674,6 +682,7 @@ final class Writer implements WriterInterface
                 $this->writeElementText('end', $time->getEnd()->getText());
             }
         }
+        $this->writeUnknownChildren($time->getUnknown());
         $writer->endElement();
     }
 
@@ -681,6 +690,14 @@ final class Writer implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->startElement($view->getElementName());
+        if ($view->getId() !== null) {
+            $this->assertValidString($view->getId(), 'id');
+            $writer->writeAttribute('id', $view->getId());
+        }
+        if ($view->getTargetId() !== null) {
+            $this->assertValidString($view->getTargetId(), 'targetId');
+            $writer->writeAttribute('targetId', $view->getTargetId());
+        }
         if ($view->getTimePrimitive() !== null) {
             $this->writeTimePrimitive($view->getTimePrimitive());
         }
@@ -701,6 +718,7 @@ final class Writer implements WriterInterface
             $this->writeNumber('range', $view->getRange());
             $this->writeAltitudeMode($view->getAltitudeMode(), $view->getAltitudeModeNamespace());
         }
+        $this->writeUnknownChildren($view->getUnknown());
         $writer->endElement();
     }
 
@@ -800,6 +818,7 @@ final class Writer implements WriterInterface
         $this->writeInt('gx:y', $link->getGxY());
         $this->writeInt('gx:w', $link->getGxW());
         $this->writeInt('gx:h', $link->getGxH());
+        $this->writeUnknownChildren($link->getUnknown());
         $writer->endElement();
     }
 
@@ -840,6 +859,7 @@ final class Writer implements WriterInterface
             if ($pair->getStyleSelector() !== null) {
                 $this->writeStyleSelector($pair->getStyleSelector());
             }
+            $this->writeUnknownChildren($pair->getUnknown());
             $writer->endElement();
         }
         $this->writeUnknownChildren($styleMap->getUnknown());
@@ -957,7 +977,8 @@ final class Writer implements WriterInterface
         $writer = $this->requireWriter();
         $writer->startElement('ItemIcon');
         $this->writeElementText('state', $itemIcon->getState());
-        $this->writeResourceLink('Icon', $itemIcon->getIcon()->getLink());
+        // KML ItemIcon carries a direct href, not a nested Icon element.
+        $this->writeElementText('href', $itemIcon->getIcon()->getLink()->getHref());
         $writer->endElement();
     }
 
@@ -974,7 +995,13 @@ final class Writer implements WriterInterface
 
     private function writeColor(string $element, Color $color): void
     {
-        $this->writeElementText($element, $color->getValue());
+        $value = $color->getValue();
+        if (!$color->hasAlpha()) {
+            // Six-digit web colours are accepted as input but KML requires
+            // aabbggrr, so emit an opaque equivalent.
+            $value = Color::fromRgba($color->getRed(), $color->getGreen(), $color->getBlue(), 255)->getValue();
+        }
+        $this->writeElementText($element, $value);
     }
 
     private function writeExtendedData(ExtendedData $extendedData): void
@@ -1033,6 +1060,7 @@ final class Writer implements WriterInterface
         $this->assertValidString($array->getName(), 'SimpleArrayData name');
         $writer->writeAttribute('name', $array->getName());
         foreach ($array->getValues() as $value) {
+            $this->assertValidString($value, 'gx:value');
             $writer->writeElement('gx:value', $value);
         }
         $writer->endElement();
@@ -1064,10 +1092,7 @@ final class Writer implements WriterInterface
         }
         $this->assertValidString($field->getName(), 'SimpleField name');
         $writer->writeAttribute('name', $field->getName());
-        if ($field->getDisplayName() !== null) {
-            $this->assertValidString($field->getDisplayName(), 'SimpleField displayName');
-            $writer->writeAttribute('displayName', $field->getDisplayName());
-        }
+        $this->writeElementText('displayName', $field->getDisplayName());
         $writer->endElement();
     }
 
@@ -1081,10 +1106,7 @@ final class Writer implements WriterInterface
         }
         $this->assertValidString($field->getName(), 'SimpleArrayField name');
         $writer->writeAttribute('name', $field->getName());
-        if ($field->getDisplayName() !== null) {
-            $this->assertValidString($field->getDisplayName(), 'SimpleArrayField displayName');
-            $writer->writeAttribute('displayName', $field->getDisplayName());
-        }
+        $this->writeElementText('displayName', $field->getDisplayName());
         $writer->endElement();
     }
 
@@ -1099,11 +1121,7 @@ final class Writer implements WriterInterface
         $this->writeElementText('linkName', $control->getLinkName());
         $this->writeElementText('linkDescription', $control->getLinkDescription());
         if ($control->getLinkSnippet() !== null) {
-            $writer->setIndent(false);
-            $writer->startElement('linkSnippet');
-            $this->writeMixedChildren($control->getLinkSnippet());
-            $writer->endElement();
-            $writer->setIndent(true);
+            $this->writeMixedElement('linkSnippet', $control->getLinkSnippet());
         }
         if ($control->getExpires() !== null) {
             $this->writeElementText('expires', $control->getExpires()->getText());
@@ -1119,10 +1137,7 @@ final class Writer implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->startElement('Update');
-        if ($update->getTargetHref() !== null) {
-            $this->assertValidString($update->getTargetHref(), 'Update targetHref');
-            $writer->writeAttribute('targetHref', $update->getTargetHref());
-        }
+        $this->writeElementText('targetHref', $update->getTargetHref());
         foreach ($update->getGroups() as $group) {
             $writer->startElement($group->getKind());
             foreach ($group->getObjects() as $object) {
@@ -1180,8 +1195,10 @@ final class Writer implements WriterInterface
         $writer->startElement('gx:ViewerOptions');
         foreach ($options->getOptions() as $option) {
             $writer->startElement('gx:option');
-            $this->assertValidString($option->getType(), 'gx:option type');
-            $writer->writeAttribute('type', $option->getType());
+            if ($option->getType() !== null) {
+                $this->assertValidString($option->getType(), 'gx:option type');
+                $writer->writeAttribute('type', $option->getType());
+            }
             $this->assertValidString($option->getName(), 'gx:option name');
             $writer->writeAttribute('name', $option->getName());
             if ($option->getEnabled() !== null) {
@@ -1211,27 +1228,33 @@ final class Writer implements WriterInterface
     {
         $writer = $this->requireWriter();
         $writer->startElement('gx:' . $primitive->getElementName());
-        if ($primitive->getDuration() !== null) {
-            $this->writeNumber('duration', $primitive->getDuration());
-        }
-        if ($primitive instanceof FlyTo) {
-            $this->writeElementText('flyToMode', $primitive->getFlyToMode());
-            if ($primitive->getView() !== null) {
-                $this->writeView($primitive->getView());
+        if ($primitive instanceof AnimatedUpdate) {
+            // gx:AnimatedUpdate order is duration, Update, delayedStart.
+            if ($primitive->getDuration() !== null) {
+                $this->writeNumber('gx:duration', $primitive->getDuration());
             }
-        } elseif ($primitive instanceof AnimatedUpdate) {
-            $this->writeNumber('delayedStart', $primitive->getDelayedStart());
             if ($primitive->getUpdate() !== null) {
                 $this->writeUpdate($primitive->getUpdate());
             }
-        } elseif ($primitive instanceof TourControl) {
-            $this->writeElementText('playMode', $primitive->getPlayMode());
-        } elseif ($primitive instanceof SoundCue) {
-            if ($primitive->getHref() !== null) {
-                $this->writeElementText('href', $primitive->getHref());
+            if ($primitive->getDelayedStart() !== null) {
+                $this->writeNumber('gx:delayedStart', $primitive->getDelayedStart());
             }
-        } elseif ($primitive instanceof Wait) {
-            // duration is the only field
+        } else {
+            if ($primitive->getDuration() !== null) {
+                $this->writeNumber('gx:duration', $primitive->getDuration());
+            }
+            if ($primitive instanceof FlyTo) {
+                $this->writeElementText('gx:flyToMode', $primitive->getFlyToMode());
+                if ($primitive->getView() !== null) {
+                    $this->writeView($primitive->getView());
+                }
+            } elseif ($primitive instanceof TourControl) {
+                $this->writeElementText('gx:playMode', $primitive->getPlayMode());
+            } elseif ($primitive instanceof SoundCue) {
+                if ($primitive->getHref() !== null) {
+                    $this->writeElementText('href', $primitive->getHref());
+                }
+            }
         }
         $this->writeUnknownChildren($primitive->getUnknown());
         $writer->endElement();
@@ -1239,35 +1262,15 @@ final class Writer implements WriterInterface
 
     private function writeMixedElement(string $element, XmlElement $content): void
     {
+        if ($content->getLocalName() !== $element) {
+            throw new \InvalidArgumentException(sprintf('KML %s content must be a %s element.', $element, $element));
+        }
+
         $writer = $this->requireWriter();
         $writer->setIndent(false);
-        $writer->startElement($element);
-        $this->writeMixedChildren($content);
-        $writer->endElement();
-        $writer->setIndent(true);
-    }
-
-    private function writeMixedChildren(XmlElement $content): void
-    {
-        $writer = $this->requireWriter();
         $declared = ['' => self::NS_KML];
-        foreach ($content->getAttributes() as $attribute) {
-            // Attributes on preserved mixed content are rare; write the
-            // unqualified form and keep namespaced QNames working.
-            if ($attribute->getNamespace() === null) {
-                $this->assertValidString($attribute->getValue(), 'attribute value');
-                $writer->writeAttribute($attribute->getLocalName(), $attribute->getValue());
-            }
-        }
-        foreach ($content->getChildren() as $child) {
-            if ($child instanceof XmlElement) {
-                $scope = $declared;
-                $this->requireTree()->writeElement($writer, $child, $scope, 'KML extension');
-            } else {
-                $this->assertValidString($child, 'text');
-                $writer->text($child);
-            }
-        }
+        $this->requireTree()->writeElement($writer, $content, $declared, 'KML extension');
+        $writer->setIndent(true);
     }
 
     private function writePreservedElement(XmlElement $element): void

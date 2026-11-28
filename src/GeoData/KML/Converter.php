@@ -41,7 +41,7 @@ final class Converter
         if ($metadata !== null) {
             $container->setName($metadata->getName());
             if ($metadata->getDescription() !== null) {
-                $description = new XmlElement('', 'description');
+                $description = new XmlElement(Reader::NS_KML, 'description');
                 $description->addChild($metadata->getDescription());
                 $container->setDescription($description);
             }
@@ -51,7 +51,7 @@ final class Converter
             $placemark = new Placemark();
             $placemark->setName($waypoint->getName());
             if ($waypoint->getDescription() !== null) {
-                $description = new XmlElement('', 'description');
+                $description = new XmlElement(Reader::NS_KML, 'description');
                 $description->addChild($waypoint->getDescription());
                 $placemark->setDescription($description);
             }
@@ -67,7 +67,7 @@ final class Converter
             $placemark = new Placemark();
             $placemark->setName($route->getName());
             if ($route->getDescription() !== null) {
-                $description = new XmlElement('', 'description');
+                $description = new XmlElement(Reader::NS_KML, 'description');
                 $description->addChild($route->getDescription());
                 $placemark->setDescription($description);
             }
@@ -79,7 +79,7 @@ final class Converter
             $placemark = new Placemark();
             $placemark->setName($track->getName());
             if ($track->getDescription() !== null) {
-                $description = new XmlElement('', 'description');
+                $description = new XmlElement(Reader::NS_KML, 'description');
                 $description->addChild($track->getDescription());
                 $placemark->setDescription($description);
             }
@@ -191,28 +191,48 @@ final class Converter
 
     private static function trackGeometry(Track $track): AbstractGeometry
     {
+        // Never merge segments: each one becomes its own geometry so a GPS gap
+        // cannot turn into a connecting edge.
+        $geometries = [];
+        foreach ($track->getSegments() as $segment) {
+            $geometries[] = self::segmentGeometry($segment);
+        }
+
+        if ($geometries === []) {
+            return new LineString([]);
+        }
+        if (count($geometries) === 1) {
+            return $geometries[0];
+        }
+
+        return new MultiGeometry($geometries);
+    }
+
+    private static function segmentGeometry(TrackSegment $segment): AbstractGeometry
+    {
         $hasTime = false;
-        foreach ($track->getSegments() as $segment) {
-            foreach ($segment->getPoints() as $point) {
-                if ($point->getTime() !== null || $point->getTimeString() !== null) {
-                    $hasTime = true;
-                    break 2;
-                }
-            }
-        }
-
-        if ($hasTime) {
-            return GxTrack::fromTrack($track);
-        }
-
         $positions = [];
-        foreach ($track->getSegments() as $segment) {
-            foreach ($segment->getPoints() as $point) {
-                $positions[] = $point->getPosition();
+        foreach ($segment->getPoints() as $point) {
+            $positions[] = $point->getPosition();
+            if ($point->getTime() !== null || $point->getTimeString() !== null) {
+                $hasTime = true;
             }
         }
 
-        return new LineString($positions);
+        if (!$hasTime) {
+            return new LineString($positions);
+        }
+
+        $single = new Track();
+        $single->addSegment($segment);
+
+        try {
+            return GxTrack::fromTrack($single);
+        } catch (\InvalidArgumentException) {
+            // Some points lack timestamps, so a gx:Track cannot be built
+            // without inventing them. Fall back to a plain path.
+            return new LineString($positions);
+        }
     }
 
     /**

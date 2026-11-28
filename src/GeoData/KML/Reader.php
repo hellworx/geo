@@ -465,6 +465,11 @@ final class Reader implements ReaderInterface
                     return $this->parseMultiGeometry($reader);
                 case 'Model':
                     return $this->parseModel($reader);
+                // KML 2.3 moved these gx geometries into the core namespace.
+                case 'Track':
+                    return $this->parseGxTrack($reader);
+                case 'MultiTrack':
+                    return $this->parseGxMultiTrack($reader);
             }
         }
         if ($namespace === self::NS_GX) {
@@ -490,6 +495,18 @@ final class Reader implements ReaderInterface
         return [$reader->getAttribute('id'), $reader->getAttribute('targetId')];
     }
 
+    /**
+     * Whether the current element is in a namespace this reader interprets.
+     * Children in other namespaces must never be consumed as core KML/gx
+     * elements just because their local name matches.
+     */
+    private function isCoreNamespace(\XMLReader $reader): bool
+    {
+        $namespace = $reader->namespaceURI;
+
+        return $namespace === self::NS_KML || $namespace === self::NS_GX;
+    }
+
     private function parsePoint(\XMLReader $reader): Point
     {
         [$id, $targetId] = $this->geometryAttributes($reader);
@@ -506,6 +523,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if (!$this->isCoreNamespace($reader)) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
                     continue;
                 }
                 switch ($reader->localName) {
@@ -558,6 +579,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 switch ($reader->localName) {
                     case 'coordinates':
                         $positions = $this->parseCoordinates(XmlTreeReader::text($reader));
@@ -602,6 +627,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if (!$this->isCoreNamespace($reader)) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
                     continue;
                 }
                 switch ($reader->localName) {
@@ -649,6 +678,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if (!$this->isCoreNamespace($reader)) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
                     continue;
                 }
                 switch ($reader->localName) {
@@ -755,6 +788,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 switch ($reader->localName) {
                     case 'Link':
                         $link = $this->parseResourceLink($reader);
@@ -807,27 +844,29 @@ final class Reader implements ReaderInterface
                     continue;
                 }
                 $name = $reader->localName;
-                if ($name === 'when') {
+                $namespace = $reader->namespaceURI;
+                // Google Earth emits <when> in the KML namespace.
+                if ($name === 'when' && ($namespace === self::NS_GX || $namespace === self::NS_KML)) {
                     $whens[] = $this->parseKmlTime(XmlTreeReader::text($reader));
                     continue;
                 }
-                if ($name === 'coord' && $reader->namespaceURI === self::NS_GX) {
+                if (($namespace === self::NS_GX || $namespace === self::NS_KML) && $name === 'coord') {
                     $coords[] = $this->parseGxCoord(XmlTreeReader::text($reader));
                     continue;
                 }
-                if ($name === 'angles' && $reader->namespaceURI === self::NS_GX) {
+                if (($namespace === self::NS_GX || $namespace === self::NS_KML) && $name === 'angles') {
                     $angles[] = $this->parseGxAngle(XmlTreeReader::text($reader));
                     continue;
                 }
-                if ($name === 'ExtendedData') {
+                if ($namespace === self::NS_KML && $name === 'ExtendedData') {
                     $extendedData = $this->parseExtendedData($reader);
                     continue;
                 }
-                if ($name === 'Model') {
+                if ($namespace === self::NS_KML && $name === 'Model') {
                     $model = $this->parseModel($reader);
                     continue;
                 }
-                if ($name === 'altitudeMode') {
+                if ($namespace === self::NS_KML && $name === 'altitudeMode') {
                     $altitudeMode = trim(XmlTreeReader::text($reader));
                     continue;
                 }
@@ -859,15 +898,17 @@ final class Reader implements ReaderInterface
                     continue;
                 }
                 $name = $reader->localName;
-                if ($name === 'Track' && $reader->namespaceURI === self::NS_GX) {
+                $namespace = $reader->namespaceURI;
+                if ($name === 'Track' && $this->isCoreNamespace($reader)) {
                     $tracks[] = $this->parseGxTrack($reader);
                     continue;
                 }
-                if ($name === 'interpolate') {
+                if ($name === 'interpolate' && $this->isCoreNamespace($reader)) {
+                    // Google Earth emits <interpolate> in the KML namespace.
                     $interpolate = $this->parseBool(XmlTreeReader::text($reader), 'interpolate');
                     continue;
                 }
-                if ($name === 'altitudeMode') {
+                if ($name === 'altitudeMode' && $namespace === self::NS_KML) {
                     $altitudeMode = trim(XmlTreeReader::text($reader));
                     continue;
                 }
@@ -896,7 +937,7 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'coordinates') {
+                if ($reader->localName === 'coordinates' && $reader->namespaceURI === self::NS_KML) {
                     $positions = $this->parseCoordinates(XmlTreeReader::text($reader));
                     continue;
                 }
@@ -942,6 +983,16 @@ final class Reader implements ReaderInterface
 
         $overlay = new GroundOverlay(null, null, null, null, null, null, null, $id, $targetId);
         $this->parseFeatureChildren($reader, $overlay, function (\XMLReader $reader) use (&$values): bool {
+            if ($reader->localName === 'LatLonQuad') {
+                if ($reader->namespaceURI !== self::NS_GX) {
+                    return false;
+                }
+                $values['latLonQuad'] = $this->parseGxLatLonQuad($reader);
+                return true;
+            }
+            if ($reader->namespaceURI !== self::NS_KML) {
+                return false;
+            }
             switch ($reader->localName) {
                 case 'color':
                     $values['color'] = $this->parseColor(XmlTreeReader::text($reader));
@@ -960,9 +1011,6 @@ final class Reader implements ReaderInterface
                     return true;
                 case 'LatLonBox':
                     $values['latLonBox'] = $this->parseLatLonBox($reader);
-                    return true;
-                case 'LatLonQuad':
-                    $values['latLonQuad'] = $this->parseGxLatLonQuad($reader);
                     return true;
             }
 
@@ -1062,6 +1110,9 @@ final class Reader implements ReaderInterface
 
         $overlay = new PhotoOverlay(null, null, null, null, null, null, $id, $targetId);
         $this->parseFeatureChildren($reader, $overlay, function (\XMLReader $reader) use (&$values): bool {
+            if ($reader->namespaceURI !== self::NS_KML) {
+                return false;
+            }
             switch ($reader->localName) {
                 case 'rotation':
                     $values['rotation'] = $this->parseFloat(XmlTreeReader::text($reader), 'rotation');
@@ -1104,6 +1155,9 @@ final class Reader implements ReaderInterface
 
         $networkLink = new NetworkLink(null, null, null, $id, $targetId);
         $this->parseFeatureChildren($reader, $networkLink, function (\XMLReader $reader) use (&$values): bool {
+            if ($reader->namespaceURI !== self::NS_KML) {
+                return false;
+            }
             switch ($reader->localName) {
                 case 'refreshVisibility':
                     $values['refreshVisibility'] = $this->parseBool(XmlTreeReader::text($reader), 'refreshVisibility');
@@ -1130,13 +1184,14 @@ final class Reader implements ReaderInterface
     {
         $href = '';
         $refreshMode = null;
-        $refreshInterval = 60.0;
+        $refreshInterval = 4.0;
         $viewRefreshMode = null;
         $viewRefreshTime = 4.0;
         $viewBoundScale = null;
         $viewFormat = null;
         $httpQuery = null;
         $gx = [null, null, null, null];
+        $unknown = new ExtensionBag();
 
         if (!$reader->isEmptyElement) {
             $depth = $reader->depth;
@@ -1147,6 +1202,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 switch ($reader->localName) {
                     case 'href':
                         $href = XmlTreeReader::text($reader);
@@ -1155,7 +1214,7 @@ final class Reader implements ReaderInterface
                         $refreshMode = trim(XmlTreeReader::text($reader));
                         break;
                     case 'refreshInterval':
-                        $refreshInterval = $this->parseFloat(XmlTreeReader::text($reader), 'refreshInterval') ?? 60.0;
+                        $refreshInterval = $this->parseFloat(XmlTreeReader::text($reader), 'refreshInterval') ?? 4.0;
                         break;
                     case 'viewRefreshMode':
                         $viewRefreshMode = trim(XmlTreeReader::text($reader));
@@ -1173,25 +1232,41 @@ final class Reader implements ReaderInterface
                         $httpQuery = XmlTreeReader::text($reader);
                         break;
                     case 'x':
+                        if ($reader->namespaceURI !== self::NS_GX) {
+                            XmlTreeReader::skip($reader);
+                            break;
+                        }
                         $gx[0] = $this->parseInt(XmlTreeReader::text($reader), 'gx:x');
                         break;
                     case 'y':
+                        if ($reader->namespaceURI !== self::NS_GX) {
+                            XmlTreeReader::skip($reader);
+                            break;
+                        }
                         $gx[1] = $this->parseInt(XmlTreeReader::text($reader), 'gx:y');
                         break;
                     case 'w':
+                        if ($reader->namespaceURI !== self::NS_GX) {
+                            XmlTreeReader::skip($reader);
+                            break;
+                        }
                         $gx[2] = $this->parseInt(XmlTreeReader::text($reader), 'gx:w');
                         break;
                     case 'h':
+                        if ($reader->namespaceURI !== self::NS_GX) {
+                            XmlTreeReader::skip($reader);
+                            break;
+                        }
                         $gx[3] = $this->parseInt(XmlTreeReader::text($reader), 'gx:h');
                         break;
                     default:
-                        XmlTreeReader::skip($reader);
+                        $unknown->add(XmlTreeReader::readElement($reader));
                         break;
                 }
             }
         }
 
-        return new ResourceLink(
+        $link = new ResourceLink(
             $href,
             $refreshMode,
             $refreshInterval,
@@ -1205,6 +1280,9 @@ final class Reader implements ReaderInterface
             $gx[2],
             $gx[3]
         );
+        $this->mergeUnknown($link->getUnknown(), $unknown);
+
+        return $link;
     }
 
     private function parseVec2(\XMLReader $reader): Vec2
@@ -1220,6 +1298,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if (!$this->isCoreNamespace($reader)) {
+                    XmlTreeReader::skip($reader);
                     continue;
                 }
                 if ($reader->localName === 'x') {
@@ -1247,6 +1329,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    XmlTreeReader::skip($reader);
+                    continue;
+                }
                 $index = array_search($reader->localName, ['leftFov', 'rightFov', 'bottomFov', 'topFov', 'near'], true);
                 if ($index === false) {
                     XmlTreeReader::skip($reader);
@@ -1262,7 +1348,7 @@ final class Reader implements ReaderInterface
     private function parseImagePyramid(\XMLReader $reader): ImagePyramid
     {
         $values = [null, null, null];
-        $gridOrigin = ImagePyramid::GRID_UPPER_LEFT;
+        $gridOrigin = ImagePyramid::GRID_LOWER_LEFT;
         if (!$reader->isEmptyElement) {
             $depth = $reader->depth;
             while ($reader->read()) {
@@ -1270,6 +1356,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if (!$this->isCoreNamespace($reader)) {
+                    XmlTreeReader::skip($reader);
                     continue;
                 }
                 switch ($reader->localName) {
@@ -1309,6 +1399,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    XmlTreeReader::skip($reader);
+                    continue;
+                }
                 switch ($reader->localName) {
                     case 'longitude':
                         $longitude = $this->parseFloat(XmlTreeReader::text($reader), 'longitude') ?? 0.0;
@@ -1341,6 +1435,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    XmlTreeReader::skip($reader);
+                    continue;
+                }
                 $index = array_search($reader->localName, ['heading', 'tilt', 'roll'], true);
                 if ($index === false) {
                     XmlTreeReader::skip($reader);
@@ -1365,6 +1463,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if (!$this->isCoreNamespace($reader)) {
+                    XmlTreeReader::skip($reader);
+                    continue;
+                }
                 $index = array_search($reader->localName, ['x', 'y', 'z'], true);
                 if ($index === false) {
                     XmlTreeReader::skip($reader);
@@ -1383,6 +1485,7 @@ final class Reader implements ReaderInterface
         $isTimestamp = $reader->localName === 'TimeStamp';
         $first = null;
         $second = null;
+        $unknown = new ExtensionBag();
 
         if (!$reader->isEmptyElement) {
             $depth = $reader->depth;
@@ -1393,6 +1496,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if ($reader->namespaceURI !== $namespace) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 if ($isTimestamp && $reader->localName === 'when') {
                     $first = $this->parseKmlTime(XmlTreeReader::text($reader));
                 } elseif (!$isTimestamp && $reader->localName === 'begin') {
@@ -1400,7 +1507,7 @@ final class Reader implements ReaderInterface
                 } elseif (!$isTimestamp && $reader->localName === 'end') {
                     $second = $this->parseKmlTime(XmlTreeReader::text($reader));
                 } else {
-                    XmlTreeReader::skip($reader);
+                    $unknown->add(XmlTreeReader::readElement($reader));
                 }
             }
         }
@@ -1409,16 +1516,22 @@ final class Reader implements ReaderInterface
             if ($first === null) {
                 throw new ParseException('A KML TimeStamp requires a when value.');
             }
-
-            return new TimeStamp($first, $namespace);
+            $primitive = new TimeStamp($first, $namespace);
+        } else {
+            $primitive = new TimeSpan($first, $second, $namespace);
         }
 
-        return new TimeSpan($first, $second, $namespace);
+        $primitive->setId($reader->getAttribute('id'));
+        $primitive->setTargetId($reader->getAttribute('targetId'));
+        $this->mergeUnknown($primitive->getUnknown(), $unknown);
+
+        return $primitive;
     }
 
     private function parseView(\XMLReader $reader): Camera|LookAt
     {
         $isCamera = $reader->localName === 'Camera';
+        $unknown = new ExtensionBag();
         $values = [
             'longitude' => null,
             'latitude' => null,
@@ -1448,21 +1561,23 @@ final class Reader implements ReaderInterface
                     $values['time'] = $this->parseTimePrimitive($reader);
                     continue;
                 }
-                if ($name === 'altitudeMode') {
+                if ($name === 'altitudeMode'
+                    && ($reader->namespaceURI === self::NS_KML || $reader->namespaceURI === self::NS_GX)
+                ) {
                     $values['altitudeMode'] = trim(XmlTreeReader::text($reader));
                     $values['altitudeModeNamespace'] = $reader->namespaceURI;
                     continue;
                 }
-                if (array_key_exists($name, $values) && $name !== 'time') {
+                if (array_key_exists($name, $values) && $name !== 'time' && $reader->namespaceURI === self::NS_KML) {
                     $values[$name] = $this->parseFloat(XmlTreeReader::text($reader), $name);
                     continue;
                 }
-                XmlTreeReader::skip($reader);
+                $unknown->add(XmlTreeReader::readElement($reader));
             }
         }
 
         if ($isCamera) {
-            return new Camera(
+            $view = new Camera(
                 $values['longitude'],
                 $values['latitude'],
                 $values['altitude'],
@@ -1473,19 +1588,25 @@ final class Reader implements ReaderInterface
                 $values['time'],
                 $values['altitudeModeNamespace']
             );
+        } else {
+            $view = new LookAt(
+                $values['longitude'],
+                $values['latitude'],
+                $values['altitude'],
+                $values['heading'],
+                $values['tilt'],
+                $values['range'],
+                $values['altitudeMode'],
+                $values['time'],
+                $values['altitudeModeNamespace']
+            );
         }
 
-        return new LookAt(
-            $values['longitude'],
-            $values['latitude'],
-            $values['altitude'],
-            $values['heading'],
-            $values['tilt'],
-            $values['range'],
-            $values['altitudeMode'],
-            $values['time'],
-            $values['altitudeModeNamespace']
-        );
+        $view->setId($reader->getAttribute('id'));
+        $view->setTargetId($reader->getAttribute('targetId'));
+        $this->mergeUnknown($view->getUnknown(), $unknown);
+
+        return $view;
     }
 
     private function parseRegion(\XMLReader $reader): Region
@@ -1501,9 +1622,9 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'LatLonAltBox') {
+                if ($reader->namespaceURI === self::NS_KML && $reader->localName === 'LatLonAltBox') {
                     $box = $this->parseLatLonAltBox($reader);
-                } elseif ($reader->localName === 'Lod') {
+                } elseif ($reader->namespaceURI === self::NS_KML && $reader->localName === 'Lod') {
                     $lod = $this->parseLod($reader);
                 } else {
                     XmlTreeReader::skip($reader);
@@ -1528,6 +1649,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    XmlTreeReader::skip($reader);
                     continue;
                 }
                 switch ($reader->localName) {
@@ -1583,6 +1708,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    XmlTreeReader::skip($reader);
+                    continue;
+                }
                 $index = array_search($reader->localName, $names, true);
                 if ($index === false) {
                     XmlTreeReader::skip($reader);
@@ -1606,6 +1735,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    XmlTreeReader::skip($reader);
                     continue;
                 }
                 if ($reader->localName === 'rotation') {
@@ -1646,6 +1779,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    $style->getUnknown()->add(XmlTreeReader::readElement($reader));
                     continue;
                 }
                 switch ($reader->localName) {
@@ -1696,7 +1833,7 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'Pair') {
+                if ($reader->localName === 'Pair' && $reader->namespaceURI === self::NS_KML) {
                     $styleMap->addPair($this->parsePair($reader));
                 } else {
                     $styleMap->getUnknown()->add(XmlTreeReader::readElement($reader));
@@ -1712,6 +1849,7 @@ final class Reader implements ReaderInterface
         $key = '';
         $styleUrl = null;
         $selector = null;
+        $unknown = new ExtensionBag();
         if (!$reader->isEmptyElement) {
             $depth = $reader->depth;
             while ($reader->read()) {
@@ -1721,6 +1859,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 if ($reader->localName === 'key') {
                     $key = trim(XmlTreeReader::text($reader));
                 } elseif ($reader->localName === 'styleUrl') {
@@ -1728,12 +1870,15 @@ final class Reader implements ReaderInterface
                 } elseif ($reader->localName === 'Style' || $reader->localName === 'StyleMap') {
                     $selector = $this->parseStyleSelector($reader);
                 } else {
-                    XmlTreeReader::skip($reader);
+                    $unknown->add(XmlTreeReader::readElement($reader));
                 }
             }
         }
 
-        return new Pair($key, $styleUrl, $selector);
+        $pair = new Pair($key, $styleUrl, $selector);
+        $this->mergeUnknown($pair->getUnknown(), $unknown);
+
+        return $pair;
     }
 
     private function parseIconStyle(\XMLReader $reader): IconStyle
@@ -1752,6 +1897,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
                     continue;
                 }
                 switch ($reader->localName) {
@@ -1806,6 +1955,10 @@ final class Reader implements ReaderInterface
         $scale = null;
         $unknown = new ExtensionBag();
         $this->parseStyleOperandChildren($reader, function (\XMLReader $reader) use (&$color, &$colorMode, &$scale, $unknown): bool {
+            if ($reader->namespaceURI !== self::NS_KML) {
+                $unknown->add(XmlTreeReader::readElement($reader));
+                return true;
+            }
             if ($reader->localName === 'color') {
                 $color = $this->parseColor(XmlTreeReader::text($reader));
                 return true;
@@ -1851,6 +2004,12 @@ final class Reader implements ReaderInterface
             &$labelVisibility,
             $unknown
         ): bool {
+            // gx:outerColor, gx:outerWidth, gx:physicalWidth and
+            // gx:labelVisibility are gx extensions of the KML LineStyle.
+            if (!$this->isCoreNamespace($reader)) {
+                $unknown->add(XmlTreeReader::readElement($reader));
+                return true;
+            }
             switch ($reader->localName) {
                 case 'color':
                     $color = $this->parseColor(XmlTreeReader::text($reader));
@@ -1895,6 +2054,10 @@ final class Reader implements ReaderInterface
         $outline = null;
         $unknown = new ExtensionBag();
         $this->parseStyleOperandChildren($reader, function (\XMLReader $reader) use (&$color, &$colorMode, &$fill, &$outline, $unknown): bool {
+            if ($reader->namespaceURI !== self::NS_KML) {
+                $unknown->add(XmlTreeReader::readElement($reader));
+                return true;
+            }
             switch ($reader->localName) {
                 case 'color':
                     $color = $this->parseColor(XmlTreeReader::text($reader));
@@ -1936,6 +2099,10 @@ final class Reader implements ReaderInterface
                     break;
                 }
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
                     continue;
                 }
                 switch ($reader->localName) {
@@ -1982,6 +2149,10 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 switch ($reader->localName) {
                     case 'listItemType':
                         $listItemType = trim(XmlTreeReader::text($reader));
@@ -2013,7 +2184,7 @@ final class Reader implements ReaderInterface
     private function parseItemIcon(\XMLReader $reader): ItemIcon
     {
         $state = null;
-        $icon = null;
+        $href = null;
         if (!$reader->isEmptyElement) {
             $depth = $reader->depth;
             while ($reader->read()) {
@@ -2023,17 +2194,21 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'state') {
+                if ($reader->localName === 'state' && $reader->namespaceURI === self::NS_KML) {
                     $state = trim(XmlTreeReader::text($reader));
-                } elseif ($reader->localName === 'Icon') {
-                    $icon = new Icon($this->parseResourceLink($reader));
+                } elseif ($reader->localName === 'href' && $reader->namespaceURI === self::NS_KML) {
+                    // KML ItemIcon carries a direct href.
+                    $href = XmlTreeReader::text($reader);
+                } elseif ($reader->localName === 'Icon' && $reader->namespaceURI === self::NS_KML) {
+                    // Accept the legacy nested Icon spelling for compatibility.
+                    $href = $this->parseResourceLink($reader)->getHref();
                 } else {
                     XmlTreeReader::skip($reader);
                 }
             }
         }
 
-        return new ItemIcon($icon ?? new Icon(new ResourceLink('')), $state);
+        return new ItemIcon(new Icon(new ResourceLink($href ?? '')), $state);
     }
 
     /**
@@ -2081,9 +2256,9 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'Data') {
+                if ($reader->localName === 'Data' && $reader->namespaceURI === self::NS_KML) {
                     $data[] = $this->parseData($reader);
-                } elseif ($reader->localName === 'SchemaData') {
+                } elseif ($reader->localName === 'SchemaData' && $reader->namespaceURI === self::NS_KML) {
                     $schemaData[] = $this->parseSchemaData($reader);
                 } else {
                     $unknown->add(XmlTreeReader::readElement($reader));
@@ -2112,9 +2287,9 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'displayName') {
+                if ($reader->localName === 'displayName' && $reader->namespaceURI === self::NS_KML) {
                     $displayName = XmlTreeReader::text($reader);
-                } elseif ($reader->localName === 'value') {
+                } elseif ($reader->localName === 'value' && $reader->namespaceURI === self::NS_KML) {
                     $value = XmlTreeReader::text($reader);
                 } else {
                     $unknown->add(XmlTreeReader::readElement($reader));
@@ -2145,7 +2320,7 @@ final class Reader implements ReaderInterface
                         throw new ParseException('A KML SimpleData element requires a name attribute.');
                     }
                     $simpleData[] = new SimpleData($name, XmlTreeReader::text($reader));
-                } elseif ($reader->localName === 'SimpleArrayData' && $reader->namespaceURI === self::NS_GX) {
+                } elseif ($reader->localName === 'SimpleArrayData' && $this->isCoreNamespace($reader)) {
                     $arrays[] = $this->parseGxSimpleArrayData($reader);
                 } else {
                     $unknown->add(XmlTreeReader::readElement($reader));
@@ -2172,7 +2347,8 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'value') {
+                if ($reader->localName === 'value' && $this->isCoreNamespace($reader)) {
+                    // KML 2.3 uses core-namespace array values; gx uses gx.
                     $values[] = XmlTreeReader::text($reader);
                 } else {
                     XmlTreeReader::skip($reader);
@@ -2196,20 +2372,22 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'SimpleField') {
+                if ($reader->localName === 'SimpleField' && $reader->namespaceURI === self::NS_KML) {
                     $name = $reader->getAttribute('name');
                     if ($name === null || trim($name) === '') {
                         throw new ParseException('A KML SimpleField requires a name attribute.');
                     }
-                    $fields[] = new SimpleField($name, $reader->getAttribute('type'), $reader->getAttribute('displayName'));
-                    XmlTreeReader::skip($reader);
-                } elseif ($reader->localName === 'SimpleArrayField' && $reader->namespaceURI === self::NS_GX) {
+                    $displayName = $reader->getAttribute('displayName');
+                    $displayName = $this->parseFieldDisplayName($reader) ?? $displayName;
+                    $fields[] = new SimpleField($name, $reader->getAttribute('type'), $displayName);
+                } elseif ($reader->localName === 'SimpleArrayField' && $this->isCoreNamespace($reader)) {
                     $name = $reader->getAttribute('name');
                     if ($name === null || trim($name) === '') {
                         throw new ParseException('A gx:SimpleArrayField requires a name attribute.');
                     }
-                    $arrayFields[] = new GxSimpleArrayField($name, $reader->getAttribute('type'), $reader->getAttribute('displayName'));
-                    XmlTreeReader::skip($reader);
+                    $displayName = $reader->getAttribute('displayName');
+                    $displayName = $this->parseFieldDisplayName($reader) ?? $displayName;
+                    $arrayFields[] = new GxSimpleArrayField($name, $reader->getAttribute('type'), $displayName);
                 } else {
                     XmlTreeReader::skip($reader);
                 }
@@ -2217,6 +2395,34 @@ final class Reader implements ReaderInterface
         }
 
         return new Schema($reader->getAttribute('id'), $reader->getAttribute('name'), $fields, $arrayFields);
+    }
+
+    /**
+     * Consumes a Schema field element and returns its displayName child, if any.
+     * KML defines displayName as a child element; the attribute form is a legacy
+     * fallback handled by the caller.
+     */
+    private function parseFieldDisplayName(\XMLReader $reader): ?string
+    {
+        $displayName = null;
+        if (!$reader->isEmptyElement) {
+            $depth = $reader->depth;
+            while ($reader->read()) {
+                if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $depth) {
+                    break;
+                }
+                if ($reader->nodeType !== \XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($reader->localName === 'displayName' && $reader->namespaceURI === self::NS_KML) {
+                    $displayName = XmlTreeReader::text($reader);
+                } else {
+                    XmlTreeReader::skip($reader);
+                }
+            }
+        }
+
+        return $displayName;
     }
 
     private function parseKmlTime(string $text): \GeoData\Model\Presentation\KmlTime
@@ -2314,11 +2520,14 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
+                if ($reader->namespaceURI !== self::NS_KML) {
+                    $unknown->add(XmlTreeReader::readElement($reader));
+                    continue;
+                }
                 switch ($reader->localName) {
                     case 'minRefreshPeriod':
                         $values['minRefreshPeriod'] = $this->parseFloat(XmlTreeReader::text($reader), 'minRefreshPeriod');
-                        break;
-                    case 'maxSessionLength':
+                        break;                    case 'maxSessionLength':
                         $values['maxSessionLength'] = $this->parseFloat(XmlTreeReader::text($reader), 'maxSessionLength');
                         break;
                     case 'cookie':
@@ -2368,6 +2577,7 @@ final class Reader implements ReaderInterface
 
     private function parseUpdate(\XMLReader $reader): Update
     {
+        $targetHref = $reader->getAttribute('targetHref');
         $groups = [];
         $unknown = new ExtensionBag();
         if (!$reader->isEmptyElement) {
@@ -2380,7 +2590,14 @@ final class Reader implements ReaderInterface
                     continue;
                 }
                 $name = $reader->localName;
-                if ($name === 'Change' || $name === 'Create' || $name === 'Delete') {
+                if ($name === 'targetHref' && $reader->namespaceURI === self::NS_KML) {
+                    // KML 2.2 defines targetHref as a child element.
+                    $targetHref = XmlTreeReader::text($reader);
+                    continue;
+                }
+                if (($name === 'Change' || $name === 'Create' || $name === 'Delete')
+                    && $reader->namespaceURI === self::NS_KML
+                ) {
                     $groups[] = $this->parseUpdateGroup($reader, $name);
                 } else {
                     $unknown->add(XmlTreeReader::readElement($reader));
@@ -2388,7 +2605,7 @@ final class Reader implements ReaderInterface
             }
         }
 
-        return new Update($reader->getAttribute('targetHref'), $groups, $unknown);
+        return new Update($targetHref, $groups, $unknown);
     }
 
     private function parseUpdateGroup(\XMLReader $reader, string $kind): UpdateGroup
@@ -2552,11 +2769,13 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'duration') {
+                if ($reader->namespaceURI === self::NS_GX && $reader->localName === 'duration') {
                     $duration = $this->parseFloat(XmlTreeReader::text($reader), 'duration');
-                } elseif ($reader->localName === 'flyToMode') {
+                } elseif ($reader->namespaceURI === self::NS_GX && $reader->localName === 'flyToMode') {
                     $flyToMode = trim(XmlTreeReader::text($reader));
-                } elseif ($reader->localName === 'Camera' || $reader->localName === 'LookAt') {
+                } elseif ($reader->namespaceURI === self::NS_KML
+                    && ($reader->localName === 'Camera' || $reader->localName === 'LookAt')
+                ) {
                     $view = $this->parseView($reader);
                 } else {
                     XmlTreeReader::skip($reader);
@@ -2581,11 +2800,11 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'duration') {
+                if ($reader->namespaceURI === self::NS_GX && $reader->localName === 'duration') {
                     $duration = $this->parseFloat(XmlTreeReader::text($reader), 'duration');
-                } elseif ($reader->localName === 'delayedStart') {
+                } elseif ($reader->namespaceURI === self::NS_GX && $reader->localName === 'delayedStart') {
                     $delayedStart = $this->parseFloat(XmlTreeReader::text($reader), 'delayedStart');
-                } elseif ($reader->localName === 'Update') {
+                } elseif ($reader->namespaceURI === self::NS_KML && $reader->localName === 'Update') {
                     $update = $this->parseUpdate($reader);
                 } else {
                     XmlTreeReader::skip($reader);
@@ -2608,7 +2827,7 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'playMode') {
+                if ($reader->localName === 'playMode' && $reader->namespaceURI === self::NS_GX) {
                     $playMode = trim(XmlTreeReader::text($reader));
                 } else {
                     XmlTreeReader::skip($reader);
@@ -2631,7 +2850,7 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'duration') {
+                if ($reader->localName === 'duration' && $reader->namespaceURI === self::NS_GX) {
                     $duration = $this->parseFloat(XmlTreeReader::text($reader), 'duration');
                 } else {
                     XmlTreeReader::skip($reader);
@@ -2655,10 +2874,13 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'duration') {
-                    $duration = $this->parseFloat(XmlTreeReader::text($reader), 'duration');
-                } elseif ($reader->localName === 'href') {
+                // gx:SoundCue uses a KML-core href; gx:delayedStart is gx.
+                if ($reader->localName === 'href' && $reader->namespaceURI === self::NS_KML) {
                     $href = XmlTreeReader::text($reader);
+                } elseif ($reader->localName === 'delayedStart'
+                    && ($reader->namespaceURI === self::NS_GX || $reader->namespaceURI === self::NS_KML)
+                ) {
+                    $duration = $this->parseFloat(XmlTreeReader::text($reader), 'delayedStart');
                 } else {
                     XmlTreeReader::skip($reader);
                 }
@@ -2680,11 +2902,11 @@ final class Reader implements ReaderInterface
                 if ($reader->nodeType !== \XMLReader::ELEMENT) {
                     continue;
                 }
-                if ($reader->localName === 'option') {
+                if ($reader->localName === 'option' && $reader->namespaceURI === self::NS_GX) {
                     $type = $reader->getAttribute('type');
                     $name = $reader->getAttribute('name');
-                    if ($type === null || $name === null) {
-                        throw new ParseException('A gx:option requires type and name attributes.');
+                    if ($name === null) {
+                        throw new ParseException('A gx:option requires a name attribute.');
                     }
                     $enabledText = $reader->getAttribute('enabled');
                     $value = null;
@@ -2694,7 +2916,9 @@ final class Reader implements ReaderInterface
                             if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $optionDepth) {
                                 break;
                             }
-                            if ($reader->nodeType === \XMLReader::ELEMENT && $reader->localName === 'value') {
+                            if ($reader->nodeType === \XMLReader::ELEMENT && $reader->localName === 'value'
+                                && $reader->namespaceURI === self::NS_GX
+                            ) {
                                 $value = XmlTreeReader::text($reader);
                             } elseif ($reader->nodeType === \XMLReader::ELEMENT) {
                                 XmlTreeReader::skip($reader);

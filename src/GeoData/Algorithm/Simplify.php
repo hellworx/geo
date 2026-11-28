@@ -85,7 +85,11 @@ final class Simplify
 
     public static function lineString(LineString $line, float $tolerance): LineString
     {
-        return new LineString(self::positions($line->getPositions(), $tolerance));
+        $simplified = new LineString(self::positions($line->getPositions(), $tolerance));
+        $simplified->setBoundingBox($line->getBoundingBox());
+        $simplified->setForeignMembers($line->getForeignMembers());
+
+        return $simplified;
     }
 
     private static function pointToSegment(Position $point, Position $start, Position $end): float
@@ -93,10 +97,18 @@ final class Simplify
         [$px, $py] = self::project($point, $start);
         [$bx, $by] = self::project($end, $start);
 
+        // A radial displacement (notably an antipodal point) has no east/north
+        // component, so projection alone would report zero deviation. Fall back
+        // to the great-circle distance whenever that happens.
+        if (hypot($px, $py) < 1e-9) {
+            $radial = Distance::haversine($start, $point);
+            if ($radial > 0.0) {
+                return $radial;
+            }
+        }
+
         $lengthSquared = $bx * $bx + $by * $by;
         if ($lengthSquared === 0.0) {
-            // A zero projected baseline can also mean an antipodal point: the
-            // displacement is radial and absent from the east/north plane.
             return Distance::haversine($start, $point);
         }
 

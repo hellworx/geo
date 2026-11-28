@@ -58,20 +58,31 @@ final class Writer implements WriterInterface
     private bool $memory = false;
     private int $stage = self::STAGE_START;
     private int $depth = 0;
+    private bool $rootExtensionsWritten = false;
 
     public function writeFile(Document $document, string $path): void
     {
         $this->openFile($path, $document);
-        $this->writeDocumentBody($document);
-        $this->end();
+        try {
+            $this->writeDocumentBody($document);
+            $this->end();
+        } catch (\Throwable $exception) {
+            $this->abort();
+            throw $exception;
+        }
     }
 
     public function writeString(Document $document): string
     {
         $this->openMemory($document);
-        $this->writeDocumentBody($document);
+        try {
+            $this->writeDocumentBody($document);
 
-        return (string) $this->end();
+            return (string) $this->end();
+        } catch (\Throwable $exception) {
+            $this->abort();
+            throw $exception;
+        }
     }
 
     /**
@@ -158,6 +169,9 @@ final class Writer implements WriterInterface
     public function startRoute(Route $route): void
     {
         $this->enterStage(self::STAGE_ROUTES);
+        if ($this->depth !== 1) {
+            throw new \LogicException('A route cannot start inside another route or track.');
+        }
         $writer = $this->requireWriter();
         $writer->startElement('rte');
         $this->depth = 2;
@@ -190,6 +204,9 @@ final class Writer implements WriterInterface
     public function startTrack(Track $track): void
     {
         $this->enterStage(self::STAGE_TRACKS);
+        if ($this->depth !== 1) {
+            throw new \LogicException('A track cannot start inside another route or track.');
+        }
         $writer = $this->requireWriter();
         $writer->startElement('trk');
         $this->depth = 2;
@@ -245,7 +262,7 @@ final class Writer implements WriterInterface
 
     /**
      * Writes root-level extensions, which must come after all other document
-     * content.
+     * content and may appear only once.
      */
     public function writeExtensions(ExtensionBag $extensions): void
     {
@@ -253,6 +270,10 @@ final class Writer implements WriterInterface
         if ($this->depth !== 1) {
             throw new \LogicException('Root extensions require the document to be at top level.');
         }
+        if ($this->rootExtensionsWritten) {
+            throw new \LogicException('Root extensions have already been written.');
+        }
+        $this->rootExtensionsWritten = true;
         $this->writeExtensionsElement($extensions);
     }
 
@@ -292,6 +313,7 @@ final class Writer implements WriterInterface
         $this->tree = new XmlTreeWriter(self::KNOWN_PREFIXES);
         $this->stage = self::STAGE_START;
         $this->depth = 0;
+        $this->rootExtensionsWritten = false;
 
         $writer = $this->requireWriter();
         $this->assertValidString($creator, 'creator');
@@ -365,6 +387,9 @@ final class Writer implements WriterInterface
         $writer = $this->requireWriter();
         $writer->startElement('author');
         $this->writeText('name', $person->getName());
+        if (($person->getEmailId() === null) !== ($person->getEmailDomain() === null)) {
+            throw new \InvalidArgumentException('A GPX email requires both id and domain.');
+        }
         if ($person->getEmailId() !== null && $person->getEmailDomain() !== null) {
             $this->assertValidString($person->getEmailId(), 'author email id');
             $this->assertValidString($person->getEmailDomain(), 'author email domain');
@@ -629,5 +654,25 @@ final class Writer implements WriterInterface
         }
 
         return $this->writer;
+    }
+
+    /**
+     * Releases a partially written document so the instance can be reused
+     * after a validation or write failure.
+     */
+    private function abort(): void
+    {
+        if ($this->writer !== null) {
+            if ($this->memory) {
+                $this->writer->outputMemory(true);
+            } else {
+                $this->writer->flush();
+            }
+            $this->writer = null;
+        }
+        $this->tree = null;
+        $this->stage = self::STAGE_START;
+        $this->depth = 0;
+        $this->rootExtensionsWritten = false;
     }
 }
