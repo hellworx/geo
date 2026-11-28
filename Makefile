@@ -1,12 +1,20 @@
-.PHONY: test coverage lint phpstan examples check
+.PHONY: test coverage coverage-gate lint phpstan examples check
 
-PHPUNIT_FLAGS = --display-warnings --display-notices --display-errors --fail-on-warning --fail-on-deprecation --fail-on-notice
+PHPUNIT_FLAGS = --display-warnings --display-notices --display-errors --fail-on-warning --fail-on-deprecation --fail-on-notice --fail-on-risky --fail-on-incomplete
+
+# Lowest accepted line coverage; raise it when the suite covers more, never lower
+# it to make a build pass. CI enforces it with `make coverage-gate`.
+COVERAGE_FLOOR = 85
 
 test:
 	php vendor/bin/phpunit $(PHPUNIT_FLAGS)
 
 coverage:
 	XDEBUG_MODE=coverage php vendor/bin/phpunit $(PHPUNIT_FLAGS) --coverage-html test/results
+
+coverage-gate:
+	XDEBUG_MODE=coverage php vendor/bin/phpunit $(PHPUNIT_FLAGS) --coverage-clover test/results/clover.xml
+	php test/coverage-gate.php $(COVERAGE_FLOOR) test/results/clover.xml
 
 lint:
 	find src test examples -name '*.php' -print0 | xargs -0 -n1 php -l

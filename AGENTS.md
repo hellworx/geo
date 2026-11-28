@@ -92,14 +92,40 @@ src/GeoData/
 ## Makefile targets
 
 ```
-make test      # PHPUnit (the full suite)
-make coverage  # PHPUnit HTML coverage -> test/results
-make lint      # php -l on src, test and examples
-make phpstan   # PHPStan
-make examples  # run all CLI examples against sample data
-make check     # test + lint + phpstan + examples + composer validate --strict
+make test            # PHPUnit (the full suite)
+make coverage        # PHPUnit HTML coverage -> test/results
+make coverage-gate   # PHPUnit with Clover coverage, then fail below COVERAGE_FLOOR
+make lint            # php -l on src, test and examples
+make phpstan         # PHPStan
+make examples        # run all CLI examples against sample data
+make check           # test + lint + phpstan + examples + composer validate --strict
 ```
 
-CI (`.github/workflows/ci.yml`): a single job that runs `make check` on PHP
-8.1-8.5. `make coverage` is local only. `composer.lock` is not committed, so CI
-installs with `composer update` to resolve dev dependencies per PHP version.
+CI (`.github/workflows/ci.yml`): a single job that runs `make check` and
+`make coverage-gate` on PHP 8.1-8.5 with Xdebug coverage. `make coverage` is
+local only. `composer.lock` is not committed, so CI installs with
+`composer update` to resolve dev dependencies per PHP version.
+
+## Testing conventions
+
+- The suite runs strict: `--fail-on-warning`, `--fail-on-notice`,
+  `--fail-on-deprecation`, `--fail-on-risky` and `--fail-on-incomplete`, so new
+  tests must assert something and must not emit PHP diagnostics. The only
+  accepted skips are environment-dependent ones (encrypted ZIP entries, a host
+  without a usable `/dev/full`).
+- `COVERAGE_FLOOR` in the Makefile is the line-coverage floor. Raise it when the
+  suite covers more; never lower it to make a build pass.
+- Standards compliance is checked against the official schemas bundled verbatim
+  in `test/GeoData/Test/fixtures/xsd/` (see `README.md` there). Validation uses
+  `DOMDocument::schemaValidate()` in tests only: library code stays stream based
+  and never depends on `ext-dom` or on the schema files.
+- Cross-format tests share the valid documents in
+  `test/GeoData/Test/fixtures/documents/` (one file per format). Keep them
+  schema-valid and canonical, because the round-trip tests and the reader/writer
+  symmetry ledger both start from them.
+- Known defects that the suite must keep visible are pinned as a **ledger**: a
+  test asserts the current wrong behaviour with the id of its plan item, so the
+  test fails as soon as the defect is fixed and the entry must be promoted or
+  deleted. `SchemaValidationTest`, `RoundTripTest` and `WriterFaultTest` each
+  have one. Test helpers live in `test/GeoData/Test/Support/` (non-`Test.php`
+  suffix so PHPUnit does not collect them).

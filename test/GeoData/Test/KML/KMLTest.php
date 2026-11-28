@@ -48,7 +48,7 @@ final class KMLTest extends TestCase
         $this->writer = new KMLWriter();
     }
 
-    public function testReadsCompleteDocumentAndRoundTrips(): void
+    public function testReadsKmlRootAndNetworkLinkControl(): void
     {
         $document = $this->reader->readString($this->fixture());
         $root = $document->getKml();
@@ -72,7 +72,12 @@ final class KMLTest extends TestCase
         $this->assertSame('Change', $update->getGroups()[0]->getKind());
         $this->assertInstanceOf(Placemark::class, $update->getGroups()[0]->getObjects()[0]);
         $this->assertSame('p1', $update->getGroups()[0]->getObjects()[0]->getTargetId());
+    }
 
+    public function testReadsSingleRootContainerWithCommonFields(): void
+    {
+        $root = $this->reader->readString($this->fixture())->getKml();
+        $this->assertNotNull($root);
         $this->assertCount(1, $root->getFeatures());
         $container = $root->getFeatures()[0];
         $this->assertInstanceOf(KmlDocument::class, $container);
@@ -91,6 +96,11 @@ final class KMLTest extends TestCase
             'PL',
             $container->getAddressDetails()?->findChild('Country')?->findChild('CountryName')?->getText()
         );
+    }
+
+    public function testReadsContainerViewAndTimePrimitive(): void
+    {
+        $container = $this->container();
 
         $camera = $container->getView();
         $this->assertInstanceOf(Camera::class, $camera);
@@ -102,6 +112,11 @@ final class KMLTest extends TestCase
         $this->assertInstanceOf(TimeSpan::class, $time);
         $this->assertTrue($time->getBegin()?->isPartialDate() ?? false);
         $this->assertSame('2025', $time->getBegin()?->getText());
+    }
+
+    public function testReadsInlineStyleOperands(): void
+    {
+        $container = $this->container();
 
         $this->assertNull($container->getStyle());
         $inline = $container->getStyles()[0];
@@ -124,6 +139,11 @@ final class KMLTest extends TestCase
         $this->assertSame('world', $operands[4]->getText()?->getChildElements()[0]->getText());
         $this->assertInstanceOf(ListStyle::class, $operands[5]);
         $this->assertSame('open', $operands[5]->getItemIcons()[0]->getState());
+    }
+
+    public function testReadsRegionExtendedDataAndSchemas(): void
+    {
+        $container = $this->container();
 
         $region = $container->getRegion();
         $this->assertSame(10.0, $region?->getLatLonAltBox()?->getNorth());
@@ -141,16 +161,30 @@ final class KMLTest extends TestCase
         $this->assertSame('schema', $container->getSchemas()[0]->getId());
         $this->assertSame('s', $container->getSchemas()[0]->getFields()[0]->getName());
         $this->assertSame('hr', $container->getSchemas()[0]->getArrayFields()[0]->getName());
+    }
+
+    public function testReadsSharedStylesAndStyleMap(): void
+    {
+        $container = $this->container();
 
         $this->assertCount(3, $container->getStyles());
         $this->assertInstanceOf(StyleMap::class, $container->getStyles()[2]);
         $this->assertSame('normal', $container->getStyles()[2]->getPairs()[0]->getKey());
+    }
+
+    public function testReadsTourPlaylist(): void
+    {
+        $container = $this->container();
 
         $this->assertCount(1, $container->getTours());
         $this->assertInstanceOf(Tour::class, $container->getTours()[0]);
         $this->assertSame('Tour', $container->getTours()[0]->getName());
         $this->assertCount(5, $container->getTours()[0]->getPlaylist()?->getPrimitives() ?? []);
+    }
 
+    public function testReadsPlacemarkGeometryCollection(): void
+    {
+        $container = $this->container();
         $this->assertCount(5, $container->getFeatures());
         $folder = $container->getFeatures()[0];
         $this->assertInstanceOf(Folder::class, $folder);
@@ -176,6 +210,11 @@ final class KMLTest extends TestCase
         $this->assertTrue($multi->getGeometries()[4]->getInterpolate());
         $this->assertInstanceOf(KmlModel::class, $multi->getGeometries()[5]);
         $this->assertSame('model.dae', $multi->getGeometries()[5]->getModel()?->getLink()?->getHref());
+    }
+
+    public function testReadsOverlays(): void
+    {
+        $container = $this->container();
 
         $ground = $container->getFeatures()[1];
         $this->assertInstanceOf(GroundOverlay::class, $ground);
@@ -189,12 +228,22 @@ final class KMLTest extends TestCase
         $this->assertInstanceOf(PhotoOverlay::class, $container->getFeatures()[3]);
         $this->assertSame('rectangle', $container->getFeatures()[3]->getShape());
         $this->assertSame(256, $container->getFeatures()[3]->getImagePyramid()?->getTileSize());
+    }
+
+    public function testReadsNetworkLink(): void
+    {
+        $container = $this->container();
 
         $network = $container->getFeatures()[4];
         $this->assertInstanceOf(NetworkLink::class, $network);
         $this->assertTrue($network->getRefreshVisibility());
         $this->assertSame('onInterval', $network->getLink()?->getRefreshMode());
         $this->assertSame(1.0, $network->getLink()?->getViewBoundScale());
+    }
+
+    public function testGeneratedOutputIsStableWhenReparsed(): void
+    {
+        $document = $this->reader->readString($this->fixture());
 
         $first = $this->writer->writeString($document);
         $secondDocument = $this->reader->readString($first);
@@ -202,6 +251,14 @@ final class KMLTest extends TestCase
         $this->assertXmlStringEqualsXmlString($first, $second);
         $this->assertStringContainsString('urn:unknown', $first);
         $this->assertStringContainsString('urn:extra', $first);
+    }
+
+    private function container(): KmlDocument
+    {
+        $container = $this->reader->readString($this->fixture())->getKml()?->getFeatures()[0];
+        $this->assertInstanceOf(KmlDocument::class, $container);
+
+        return $container;
     }
 
     public function testPreservesUnknownRootMarkup(): void
@@ -269,8 +326,6 @@ final class KMLTest extends TestCase
             @unlink($path);
         }
     }
-
-
 
     public function testKmlColorKeepsAabbggrrOrder(): void
     {
@@ -399,9 +454,6 @@ final class KMLTest extends TestCase
         $this->assertStringContainsString('v:kind="note"', $output);
     }
 
-
-
-
     public function testReadsStandardUpdateTargetHrefChild(): void
     {
         $document = $this->reader->readString(
@@ -526,7 +578,6 @@ final class KMLTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->writer->writeString($document);
     }
-
 
     public function testReadsKml23CoreTrack(): void
     {

@@ -22,10 +22,13 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          coverage: none
+          coverage: xdebug
           tools: composer:v2
       # composer.lock is not committed, so CI resolves dependencies for its own PHP.
       - name: Install dependencies
         run: composer update --prefer-dist --no-progress
       - name: Run checks
         run: make check
+      # The same suite, this time with coverage; keeps the floor in the Makefile honest.
+      - name: Enforce coverage floor
+        run: make coverage-gate

@@ -2,6 +2,7 @@
 *.iml
 *.log
 .phpunit*
+/temp
 /test/results
 /vendor
 composer.lock
