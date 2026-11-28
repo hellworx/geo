@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML Camera: a virtual camera above the Earth surface.
  */
@@ -33,14 +35,14 @@ final class Camera extends AbstractView
         self::validateCoordinates($longitude, $latitude);
         foreach (['altitude' => $altitude, 'heading' => $heading, 'tilt' => $tilt, 'roll' => $roll] as $name => $value) {
             if ($value !== null && !is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML Camera %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML Camera %s must be finite.', $name));
             }
         }
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid KML Camera altitudeMode.');
+            throw new InvalidArgumentException('Invalid KML Camera altitudeMode.');
         }
         if (!in_array($altitudeModeNamespace, [TimeStamp::NS_KML, TimeStamp::NS_GX], true)) {
-            throw new \InvalidArgumentException('A KML altitudeMode namespace must be the KML or gx namespace.');
+            throw new InvalidArgumentException('A KML altitudeMode namespace must be the KML or gx namespace.');
         }
 
         $this->longitude = $longitude;
@@ -101,10 +103,10 @@ final class Camera extends AbstractView
     private static function validateCoordinates(?float $longitude, ?float $latitude): void
     {
         if ($longitude !== null && (!is_finite($longitude) || $longitude < -180.0 || $longitude > 180.0)) {
-            throw new \InvalidArgumentException('KML Camera longitude must be between -180 and 180.');
+            throw new InvalidArgumentException('KML Camera longitude must be between -180 and 180.');
         }
         if ($latitude !== null && (!is_finite($latitude) || $latitude < -90.0 || $latitude > 90.0)) {
-            throw new \InvalidArgumentException('KML Camera latitude must be between -90 and 90.');
+            throw new InvalidArgumentException('KML Camera latitude must be between -90 and 90.');
         }
     }
 }

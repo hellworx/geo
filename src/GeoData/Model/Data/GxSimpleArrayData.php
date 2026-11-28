@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Data;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * gx:SimpleArrayData: one sensor array value in a SchemaData.
  */
@@ -17,7 +19,7 @@ final class GxSimpleArrayData
     public function __construct(string $name, array $values = [])
     {
         if (trim($name) === '') {
-            throw new \InvalidArgumentException('A gx:SimpleArrayData requires a name.');
+            throw new InvalidArgumentException('A gx:SimpleArrayData requires a name.');
         }
 
         $this->name = $name;

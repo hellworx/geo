@@ -1,7 +1,7 @@
 <?php
 
-use GeoData\GPX\Reader;
-use GeoData\GeoJSON\Writer;
+use GeoData\GPX\GPXReader;
+use GeoData\GeoJSON\GeoJSONWriter;
 use GeoData\Model\Document;
 use GeoData\Model\Feature;
 use GeoData\Model\Geometry\GeometryCollection;
@@ -15,7 +15,7 @@ if ($argc < 3) {
     exit(1);
 }
 
-$gpx = (new Reader())->readFile($argv[1]);
+$gpx = (new GPXReader())->readFile($argv[1]);
 $geojson = new Document();
 $geojson->setRootType('FeatureCollection');
 
@@ -68,5 +68,5 @@ foreach ($gpx->getTracks() as $track) {
     $geojson->addFeature($feature);
 }
 
-(new Writer())->writeFile($geojson, $argv[2]);
+(new GeoJSONWriter())->writeFile($geojson, $argv[2]);
 fwrite(STDOUT, sprintf("Wrote %d features to %s\n", count($geojson->getFeatures()), $argv[2]));

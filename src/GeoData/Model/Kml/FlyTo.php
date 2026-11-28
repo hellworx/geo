@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Presentation\AbstractView;
 
 /**
@@ -21,7 +22,7 @@ final class FlyTo extends TourPrimitive
     {
         parent::__construct($duration);
         if ($flyToMode !== null && !in_array($flyToMode, [self::MODE_SMOOTH, self::MODE_BOUNCE], true)) {
-            throw new \InvalidArgumentException('Invalid gx:FlyTo flyToMode.');
+            throw new InvalidArgumentException('Invalid gx:FlyTo flyToMode.');
         }
 
         $this->flyToMode = $flyToMode;

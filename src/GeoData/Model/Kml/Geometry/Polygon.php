@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml\Geometry;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Presentation\KmlValues;
 use GeoData\Model\Presentation\TimeStamp;
 
@@ -33,10 +34,10 @@ final class Polygon extends AbstractGeometry
     ) {
         parent::__construct($id, $targetId);
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid KML Polygon altitudeMode.');
+            throw new InvalidArgumentException('Invalid KML Polygon altitudeMode.');
         }
         if (!in_array($altitudeModeNamespace, [TimeStamp::NS_KML, TimeStamp::NS_GX], true)) {
-            throw new \InvalidArgumentException('A KML altitudeMode namespace must be the KML or gx namespace.');
+            throw new InvalidArgumentException('A KML altitudeMode namespace must be the KML or gx namespace.');
         }
 
         $this->outerBoundary = $outerBoundary;

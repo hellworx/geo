@@ -2,6 +2,10 @@
 
 namespace GeoData\Exception;
 
-class ParseException extends GeoDataException
+/**
+ * Thrown when input data cannot be parsed, for example malformed GPX, KML,
+ * KMZ or GeoJSON documents and invalid coordinate strings.
+ */
+class ParseException extends RuntimeException
 {
 }

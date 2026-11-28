@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML ImagePyramid: tiled image description of a PhotoOverlay.
  */
@@ -23,11 +25,11 @@ final class ImagePyramid
     ) {
         foreach (['tileSize' => $tileSize, 'maxWidth' => $maxWidth, 'maxHeight' => $maxHeight] as $name => $value) {
             if ($value !== null && $value < 0) {
-                throw new \InvalidArgumentException(sprintf('KML ImagePyramid %s must not be negative.', $name));
+                throw new InvalidArgumentException(sprintf('KML ImagePyramid %s must not be negative.', $name));
             }
         }
         if (!in_array($gridOrigin, [self::GRID_UPPER_LEFT, self::GRID_LOWER_LEFT], true)) {
-            throw new \InvalidArgumentException('Invalid KML ImagePyramid gridOrigin.');
+            throw new InvalidArgumentException('Invalid KML ImagePyramid gridOrigin.');
         }
 
         $this->tileSize = $tileSize;

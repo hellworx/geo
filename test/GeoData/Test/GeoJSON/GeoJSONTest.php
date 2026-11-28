@@ -3,8 +3,8 @@
 namespace Tests\GeoData\GeoJSON;
 
 use GeoData\Exception\ParseException;
-use GeoData\GeoJSON\Reader;
-use GeoData\GeoJSON\Writer;
+use GeoData\GeoJSON\GeoJSONReader;
+use GeoData\GeoJSON\GeoJSONWriter;
 use GeoData\Model\Document;
 use GeoData\Model\Feature;
 use GeoData\Model\Geometry\EmptyPoint;
@@ -21,13 +21,13 @@ use PHPUnit\Framework\TestCase;
 
 class GeoJSONTest extends TestCase
 {
-    private Reader $reader;
-    private Writer $writer;
+    private GeoJSONReader $reader;
+    private GeoJSONWriter $writer;
 
     protected function setUp(): void
     {
-        $this->reader = new Reader();
-        $this->writer = new Writer();
+        $this->reader = new GeoJSONReader();
+        $this->writer = new GeoJSONWriter();
     }
 
     public function testReadsPointGeometry(): void

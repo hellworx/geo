@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML LookAt: a point of interest viewed from a given range and angle.
  */
@@ -31,24 +33,24 @@ final class LookAt extends AbstractView
     ) {
         parent::__construct($timePrimitive);
         if ($longitude !== null && (!is_finite($longitude) || $longitude < -180.0 || $longitude > 180.0)) {
-            throw new \InvalidArgumentException('KML LookAt longitude must be between -180 and 180.');
+            throw new InvalidArgumentException('KML LookAt longitude must be between -180 and 180.');
         }
         if ($latitude !== null && (!is_finite($latitude) || $latitude < -90.0 || $latitude > 90.0)) {
-            throw new \InvalidArgumentException('KML LookAt latitude must be between -90 and 90.');
+            throw new InvalidArgumentException('KML LookAt latitude must be between -90 and 90.');
         }
         foreach (['altitude' => $altitude, 'heading' => $heading, 'tilt' => $tilt, 'range' => $range] as $name => $value) {
             if ($value !== null && !is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML LookAt %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML LookAt %s must be finite.', $name));
             }
         }
         if ($range !== null && $range < 0.0) {
-            throw new \InvalidArgumentException('KML LookAt range must not be negative.');
+            throw new InvalidArgumentException('KML LookAt range must not be negative.');
         }
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid KML LookAt altitudeMode.');
+            throw new InvalidArgumentException('Invalid KML LookAt altitudeMode.');
         }
         if (!in_array($altitudeModeNamespace, [TimeStamp::NS_KML, TimeStamp::NS_GX], true)) {
-            throw new \InvalidArgumentException('A KML altitudeMode namespace must be the KML or gx namespace.');
+            throw new InvalidArgumentException('A KML altitudeMode namespace must be the KML or gx namespace.');
         }
 
         $this->longitude = $longitude;

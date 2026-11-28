@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Data;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML SimpleField: one field declared by a Schema.
  */
@@ -14,7 +16,7 @@ final class SimpleField
     public function __construct(string $name, ?string $type = null, ?string $displayName = null)
     {
         if (trim($name) === '') {
-            throw new \InvalidArgumentException('A KML SimpleField requires a name.');
+            throw new InvalidArgumentException('A KML SimpleField requires a name.');
         }
 
         $this->name = $name;

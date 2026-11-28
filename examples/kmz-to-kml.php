@@ -1,7 +1,7 @@
 <?php
 
-use GeoData\KML\Writer;
-use GeoData\KMZ\Reader;
+use GeoData\KML\KMLWriter;
+use GeoData\KMZ\KMZReader;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -10,9 +10,9 @@ if ($argc < 3) {
     exit(1);
 }
 
-$document = (new Reader())->readFile($argv[1]);
+$document = (new KMZReader())->readFile($argv[1]);
 $resources = $document->getKml()?->getResources();
-(new Writer())->writeFile($document, $argv[2]);
+(new KMLWriter())->writeFile($document, $argv[2]);
 
 $count = $resources === null ? 0 : count($resources->names());
 fwrite(STDOUT, sprintf(

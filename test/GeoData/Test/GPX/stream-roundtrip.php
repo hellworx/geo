@@ -1,8 +1,7 @@
 <?php
 
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
-use GeoData\GPX\Writer;
+use GeoData\GPX\GPXReader;
+use GeoData\GPX\GPXWriter;
 use GeoData\Model\GPS\Track;
 use GeoData\Model\GPS\TrackPoint;
 use GeoData\Model\Geometry\Position;
@@ -13,7 +12,7 @@ $path = $argv[1];
 $points = (int) $argv[2];
 
 // Write incrementally: no segment or point list is ever built in memory.
-$writer = new Writer();
+$writer = new GPXWriter();
 $writer->start($path, 'large-roundtrip');
 
 $track = new Track();
@@ -35,13 +34,13 @@ $first = null;
 $last = null;
 $tracks = 0;
 $segments = 0;
-foreach ((new Reader())->stream($path) as $event) {
-    if ($event->getName() === StreamEvent::TRACK_START) {
+foreach ((new GPXReader())->stream($path) as $event) {
+    if ($event['event'] === GPXReader::TRACK_START) {
         $tracks++;
-    } elseif ($event->getName() === StreamEvent::TRACK_SEGMENT_START) {
+    } elseif ($event['event'] === GPXReader::TRACK_SEGMENT_START) {
         $segments++;
-    } elseif ($event->getName() === StreamEvent::TRACK_POINT) {
-        $position = $event->getValue()->getPosition();
+    } elseif ($event['event'] === GPXReader::TRACK_POINT) {
+        $position = $event['value']->getPosition();
         if ($count === 0) {
             $first = $position;
         }

@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Geometry;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * A longitude/latitude position, optionally with altitude and extra ordinates.
  *
@@ -22,23 +24,23 @@ final class Position
     public function __construct(float $longitude, float $latitude, ?float $altitude = null, array $additional = [])
     {
         if (!is_finite($longitude) || $longitude < -180.0 || $longitude > 180.0) {
-            throw new \InvalidArgumentException('Longitude must be a finite value between -180 and 180.');
+            throw new InvalidArgumentException('Longitude must be a finite value between -180 and 180.');
         }
         if (!is_finite($latitude) || $latitude < -90.0 || $latitude > 90.0) {
-            throw new \InvalidArgumentException('Latitude must be a finite value between -90 and 90.');
+            throw new InvalidArgumentException('Latitude must be a finite value between -90 and 90.');
         }
         if ($altitude !== null && !is_finite($altitude)) {
-            throw new \InvalidArgumentException('Altitude must be finite or null.');
+            throw new InvalidArgumentException('Altitude must be finite or null.');
         }
         if ($altitude === null && $additional !== []) {
-            throw new \InvalidArgumentException('Additional ordinates require an altitude.');
+            throw new InvalidArgumentException('Additional ordinates require an altitude.');
         }
         foreach ($additional as $value) {
             if (!is_float($value) && !is_int($value)) {
-                throw new \InvalidArgumentException('Additional ordinates must be numeric.');
+                throw new InvalidArgumentException('Additional ordinates must be numeric.');
             }
             if (!is_finite((float) $value)) {
-                throw new \InvalidArgumentException('Additional ordinates must be finite.');
+                throw new InvalidArgumentException('Additional ordinates must be finite.');
             }
         }
 
@@ -54,15 +56,15 @@ final class Position
     public static function fromArray(array $values): self
     {
         if (count($values) < 2) {
-            throw new \InvalidArgumentException('A position needs at least longitude and latitude.');
+            throw new InvalidArgumentException('A position needs at least longitude and latitude.');
         }
         $values = array_values($values);
         foreach ($values as $value) {
             if (!is_int($value) && !is_float($value)) {
-                throw new \InvalidArgumentException('Position ordinates must be JSON numbers.');
+                throw new InvalidArgumentException('Position ordinates must be JSON numbers.');
             }
             if (!is_finite((float) $value)) {
-                throw new \InvalidArgumentException('Position ordinates must be finite.');
+                throw new InvalidArgumentException('Position ordinates must be finite.');
             }
         }
 

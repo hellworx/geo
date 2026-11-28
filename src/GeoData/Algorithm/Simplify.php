@@ -2,6 +2,7 @@
 
 namespace GeoData\Algorithm;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Geometry\LineString;
 use GeoData\Model\Geometry\Position;
 
@@ -21,7 +22,7 @@ final class Simplify
     public static function indices(array $positions, float $tolerance): array
     {
         if (!is_finite($tolerance) || $tolerance < 0) {
-            throw new \InvalidArgumentException('Tolerance must be a non-negative number of meters.');
+            throw new InvalidArgumentException('Tolerance must be a non-negative number of meters.');
         }
 
         $positions = array_values($positions);

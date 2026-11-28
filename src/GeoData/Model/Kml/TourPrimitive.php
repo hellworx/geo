@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * Base for the gx tour primitives.
  */
@@ -14,7 +16,7 @@ abstract class TourPrimitive
     protected function __construct(?float $duration = null)
     {
         if ($duration !== null && (!is_finite($duration) || $duration < 0.0)) {
-            throw new \InvalidArgumentException('A tour primitive duration must not be negative.');
+            throw new InvalidArgumentException('A tour primitive duration must not be negative.');
         }
         $this->duration = $duration;
     }

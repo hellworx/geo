@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML Lod: level-of-detail pixel extents for Region visibility.
  */
@@ -25,7 +27,7 @@ final class Lod
             'maxFadeExtent' => $maxFadeExtent,
         ] as $name => $value) {
             if (!is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML Lod %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML Lod %s must be finite.', $name));
             }
         }
 

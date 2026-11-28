@@ -28,12 +28,12 @@ mixed text/CDATA and namespace declarations needed by QName attributes.
 Matching is by namespace URI, not prefix: `gpxtpx:hr` and `ns3:hr` are the
 same extension when the URIs match.
 
-`GeoData\GPX\Extension\TrackPointExtension` provides helpers for the common
+`GeoData\Model\Extension\TrackPointExtension` provides helpers for the common
 Garmin `hr`, `cad` and `atemp` values; the generic extension tree remains the
 source of truth.
 
 ```php
-use GeoData\GPX\Extension\TrackPointExtension;
+use GeoData\Model\Extension\TrackPointExtension;
 
 $point->getExtensions()->add(TrackPointExtension::create(148, 86, 21.5));
 $hr = TrackPointExtension::heartRate($extension);
@@ -42,11 +42,11 @@ $hr = TrackPointExtension::heartRate($extension);
 ## Streaming
 
 Both directions stream, which keeps memory bounded above 100 MiB:
-`Reader::stream()` emits points one at a time, and `Writer::newStream()` applies
-those events again, so copy and filter passes never build a full document. The
-event list, the incremental writer order and examples are in
-[API.md](API.md#gpx-streaming). Full-document `readFile()` / `readString()` and
-`writeFile()` / `writeString()` use the same parsing and writing core.
+`GPXReader::stream()` emits array events with one point at a time, and
+`GPXWriter::apply()` replays them again, so copy and filter passes never build
+a full document. The event list, the incremental writer order and examples are
+in [API.md](API.md#gpx-streaming). Full-document `readFile()` / `readString()`
+and `writeFile()` / `writeString()` use the same parsing and writing core.
 
 ## Validation
 

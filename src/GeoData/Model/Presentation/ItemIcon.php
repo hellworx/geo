@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * A KML ListStyle ItemIcon: an icon shown for a specific list state.
  */
@@ -33,7 +35,7 @@ final class ItemIcon
             ],
             true
         )) {
-            throw new \InvalidArgumentException(sprintf('Invalid KML ItemIcon state "%s".', $state));
+            throw new InvalidArgumentException(sprintf('Invalid KML ItemIcon state "%s".', $state));
         }
 
         $this->icon = $icon;

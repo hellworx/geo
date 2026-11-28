@@ -3,8 +3,8 @@
 namespace Tests\GeoData\KML;
 
 use GeoData\Exception\ParseException;
-use GeoData\KML\Reader;
-use GeoData\KML\Writer;
+use GeoData\KML\KMLReader;
+use GeoData\KML\KMLWriter;
 use GeoData\Model\Data\ExtendedData;
 use GeoData\Model\Extension\XmlElement;
 use GeoData\Model\Kml\Document as KmlDocument;
@@ -39,13 +39,13 @@ final class KMLTest extends TestCase
     private const KML = 'http://www.opengis.net/kml/2.2';
     private const GX = 'http://www.google.com/kml/ext/2.2';
 
-    private Reader $reader;
-    private Writer $writer;
+    private KMLReader $reader;
+    private KMLWriter $writer;
 
     protected function setUp(): void
     {
-        $this->reader = new Reader();
-        $this->writer = new Writer();
+        $this->reader = new KMLReader();
+        $this->writer = new KMLWriter();
     }
 
     public function testReadsCompleteDocumentAndRoundTrips(): void
@@ -270,51 +270,7 @@ final class KMLTest extends TestCase
         }
     }
 
-    public function testConvertsGxTrackToGpsAndBack(): void
-    {
-        $document = $this->reader->readString($this->fixture());
-        $placemark = $document->getKml()?->getFeatures()[0]->getFeatures()[0]->getFeatures()[0] ?? null;
-        $this->assertInstanceOf(Placemark::class, $placemark);
-        $multi = $placemark->getGeometry();
-        $this->assertInstanceOf(MultiGeometry::class, $multi);
-        $gx = $multi->getGeometries()[3];
-        $this->assertInstanceOf(GxTrack::class, $gx);
 
-        $track = $gx->toTrack();
-        $this->assertCount(1, $track->getSegments());
-        $points = $track->getSegments()[0]->getPoints();
-        $this->assertCount(2, $points);
-        $this->assertSame('2026-01-02T03:04:05+00:00', $points[0]->getTime()?->format(DATE_ATOM));
-        $this->assertSame(1.0, $points[0]->getPosition()->getLongitude());
-        $this->assertSame(3.0, $points[0]->getPosition()->getAltitude());
-        $this->assertSame('10 20 30', $points[0]->getExtensions()->findByNamespace(self::GX)[0]->getText());
-        $this->assertSame('120', $points[0]->getExtensions()->findByNamespace(self::GX)[1]->getChildren()[0]->getText());
-
-        $back = GxTrack::fromTrack($track, $gx->getExtendedData());
-        $this->assertCount(2, $back->getCoords());
-        $this->assertSame(1.5, $back->getCoords()[1]->getLongitude());
-        $this->assertSame('2026-01-02T03:04:05Z', $back->getWhens()[0]->getText());
-        $this->assertSame(20.0, $back->getAngles()[0]->getTilt());
-        $this->assertSame(['120', '121'], $back->getExtendedData()?->getSchemaData()[0]->getArrays()[0]->getValues());
-    }
-
-    public function testConvertsBetweenKmlAndGpsDocuments(): void
-    {
-        $kml = $this->reader->readString($this->fixture());
-        $gps = \GeoData\KML\Converter::toGps($kml);
-        $this->assertSame('Doc', $gps->getMetadata()?->getName());
-        $this->assertCount(1, $gps->getWaypoints());
-        $this->assertSame('Placemark', $gps->getWaypoints()[0]->getName());
-        $this->assertCount(4, $gps->getTracks());
-        $this->assertSame('Placemark', $gps->getTracks()[1]->getName());
-        $this->assertSame(2, count($gps->getTracks()[0]->getSegments()[0]->getPoints()));
-
-        $back = \GeoData\KML\Converter::fromGps($gps);
-        $container = $back->getKml()?->getFeatures()[0];
-        $this->assertInstanceOf(KmlDocument::class, $container);
-        $this->assertSame('Doc', $container->getName());
-        $this->assertCount(5, $container->getFeatures());
-    }
 
     public function testKmlColorKeepsAabbggrrOrder(): void
     {
@@ -443,60 +399,8 @@ final class KMLTest extends TestCase
         $this->assertStringContainsString('v:kind="note"', $output);
     }
 
-    public function testConvertsMultiSegmentTrackWithoutBridgingGaps(): void
-    {
-        $gps = new \GeoData\Model\Document();
-        $track = new \GeoData\Model\GPS\Track();
-        $first = new \GeoData\Model\GPS\TrackSegment([
-            new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0)),
-        ]);
-        $second = new \GeoData\Model\GPS\TrackSegment([
-            new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(30.0, 40.0)),
-        ]);
-        $track->addSegment($first);
-        $track->addSegment($second);
-        $gps->addTrack($track);
 
-        $kml = \GeoData\KML\Converter::fromGps($gps);
-        $container = $kml->getKml()?->getFeatures()[0];
-        $this->assertInstanceOf(KmlDocument::class, $container);
-        $geometry = $container->getFeatures()[0]->getGeometry();
-        $this->assertInstanceOf(MultiGeometry::class, $geometry);
-        $this->assertCount(2, $geometry->getGeometries());
-        $this->assertSame(1.0, $geometry->getGeometries()[0]->getPositions()[0]->getLongitude());
-        $this->assertSame(30.0, $geometry->getGeometries()[1]->getPositions()[0]->getLongitude());
-    }
 
-    public function testConverterFallsBackToLineStringWhenTimestampsAreIncomplete(): void
-    {
-        $gps = new \GeoData\Model\Document();
-        $track = new \GeoData\Model\GPS\Track();
-        $segment = new \GeoData\Model\GPS\TrackSegment();
-        $timed = new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0));
-        $timed->setTime(new \DateTimeImmutable('2026-01-02T03:04:05Z'));
-        $segment->addPoint($timed);
-        $segment->addPoint(new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(3.0, 4.0)));
-        $track->addSegment($segment);
-        $gps->addTrack($track);
-
-        $kml = \GeoData\KML\Converter::fromGps($gps);
-        $container = $kml->getKml()?->getFeatures()[0];
-        $this->assertInstanceOf(KmlDocument::class, $container);
-        $geometry = $container->getFeatures()[0]->getGeometry();
-        $this->assertInstanceOf(LineString::class, $geometry);
-        $this->assertCount(2, $geometry->getPositions());
-    }
-
-    public function testRejectsGxTrackFromUntimedPoints(): void
-    {
-        $track = new \GeoData\Model\GPS\Track();
-        $track->addSegment(new \GeoData\Model\GPS\TrackSegment([
-            new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0)),
-        ]));
-
-        $this->expectException(\InvalidArgumentException::class);
-        GxTrack::fromTrack($track);
-    }
 
     public function testReadsStandardUpdateTargetHrefChild(): void
     {
@@ -623,19 +527,6 @@ final class KMLTest extends TestCase
         $this->writer->writeString($document);
     }
 
-    public function testGxTrackFromTrackDoesNotFabricateAngles(): void
-    {
-        $track = new \GeoData\Model\GPS\Track();
-        $segment = new \GeoData\Model\GPS\TrackSegment();
-        $point = new \GeoData\Model\GPS\TrackPoint(new \GeoData\Model\Geometry\Position(1.0, 2.0));
-        $point->setTime(new \DateTimeImmutable('2026-01-02T03:04:05Z'));
-        $segment->addPoint($point);
-        $track->addSegment($segment);
-
-        $gx = GxTrack::fromTrack($track);
-
-        $this->assertSame([], $gx->getAngles());
-    }
 
     public function testReadsKml23CoreTrack(): void
     {

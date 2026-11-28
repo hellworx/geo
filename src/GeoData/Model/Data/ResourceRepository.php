@@ -2,7 +2,7 @@
 
 namespace GeoData\Model\Data;
 
-use GeoData\Exception\GeoDataException;
+use GeoData\Exception\RuntimeException;
 
 /**
  * Lazy view of the resources stored inside a KMZ archive.
@@ -81,10 +81,10 @@ final class ResourceRepository
     public function read(string $name): string
     {
         if (!isset($this->entries[$name])) {
-            throw new GeoDataException(sprintf('KMZ resource "%s" does not exist.', $name));
+            throw new RuntimeException(sprintf('KMZ resource "%s" does not exist.', $name));
         }
         if ($this->entries[$name] > $this->maxEntryBytes) {
-            throw new GeoDataException(sprintf('KMZ resource "%s" exceeds the size limit.', $name));
+            throw new RuntimeException(sprintf('KMZ resource "%s" exceeds the size limit.', $name));
         }
         if ($this->contents !== null) {
             return $this->contents[$name] ?? '';
@@ -93,10 +93,10 @@ final class ResourceRepository
         $archive = $this->archive();
         $contents = $archive->getFromName($name);
         if (!is_string($contents)) {
-            throw new GeoDataException(sprintf('Unable to read KMZ resource "%s".', $name));
+            throw new RuntimeException(sprintf('Unable to read KMZ resource "%s".', $name));
         }
         if (strlen($contents) > $this->maxEntryBytes) {
-            throw new GeoDataException(sprintf('KMZ resource "%s" exceeds the size limit.', $name));
+            throw new RuntimeException(sprintf('KMZ resource "%s" exceeds the size limit.', $name));
         }
 
         return $contents;
@@ -156,12 +156,12 @@ final class ResourceRepository
             return $this->archive;
         }
         if (!class_exists(\ZipArchive::class)) {
-            throw new GeoDataException('Reading KMZ resources requires the zip extension.');
+            throw new RuntimeException('Reading KMZ resources requires the zip extension.');
         }
 
         $archive = new \ZipArchive();
         if ($archive->open($this->path, \ZipArchive::RDONLY) !== true) {
-            throw new GeoDataException(sprintf('Unable to open KMZ archive "%s".', $this->path));
+            throw new RuntimeException(sprintf('Unable to open KMZ archive "%s".', $this->path));
         }
         $this->archive = $archive;
 

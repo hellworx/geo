@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\XmlElement;
 
 /**
@@ -27,7 +28,7 @@ final class BalloonStyle extends StyleOperand
         ?string $displayMode = null
     ) {
         if ($displayMode !== null && !in_array($displayMode, [self::DISPLAY_DEFAULT, self::DISPLAY_HIDE], true)) {
-            throw new \InvalidArgumentException('Invalid KML BalloonStyle displayMode.');
+            throw new InvalidArgumentException('Invalid KML BalloonStyle displayMode.');
         }
 
         $this->bgColor = $bgColor;

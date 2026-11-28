@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * The KML IconStyle hotSpot definition.
  */
@@ -19,10 +21,10 @@ final class HotSpot
     public function __construct(float $x, float $y, string $xUnits = self::UNITS_FRACTION, string $yUnits = self::UNITS_FRACTION)
     {
         if (!in_array($xUnits, [self::UNITS_FRACTION, self::UNITS_PIXELS, self::UNITS_INSET_PIXELS], true)) {
-            throw new \InvalidArgumentException('Invalid KML hotSpot xUnits.');
+            throw new InvalidArgumentException('Invalid KML hotSpot xUnits.');
         }
         if (!in_array($yUnits, [self::UNITS_FRACTION, self::UNITS_PIXELS, self::UNITS_INSET_PIXELS], true)) {
-            throw new \InvalidArgumentException('Invalid KML hotSpot yUnits.');
+            throw new InvalidArgumentException('Invalid KML hotSpot yUnits.');
         }
 
         $this->x = $x;

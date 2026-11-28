@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML LabelStyle: color and scale of a feature label.
  */
@@ -16,10 +18,10 @@ final class LabelStyle extends StyleOperand
     public function __construct(?Color $color = null, ?string $colorMode = null, ?float $scale = null)
     {
         if ($colorMode !== null && !KmlValues::isColorMode($colorMode)) {
-            throw new \InvalidArgumentException('Invalid KML LabelStyle colorMode.');
+            throw new InvalidArgumentException('Invalid KML LabelStyle colorMode.');
         }
         if ($scale !== null && (!is_finite($scale) || $scale < 0.0)) {
-            throw new \InvalidArgumentException('KML LabelStyle scale must not be negative.');
+            throw new InvalidArgumentException('KML LabelStyle scale must not be negative.');
         }
 
         $this->color = $color;

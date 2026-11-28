@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml\Geometry;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Presentation\KmlValues;
 
 /**
@@ -26,7 +27,7 @@ final class GxMultiTrack extends AbstractGeometry
     ) {
         parent::__construct($id, $targetId);
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid gx:MultiTrack altitudeMode.');
+            throw new InvalidArgumentException('Invalid gx:MultiTrack altitudeMode.');
         }
 
         $this->tracks = array_values($tracks);

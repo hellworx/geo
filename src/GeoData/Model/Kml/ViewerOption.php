@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * One gx:option in gx:ViewerOptions. The gx schema requires only a name and
  * allows an optional enabled flag; type/value are kept for compatibility with
@@ -17,10 +19,10 @@ final class ViewerOption
     public function __construct(?string $type, string $name, ?string $value = null, ?bool $enabled = null)
     {
         if (trim($name) === '') {
-            throw new \InvalidArgumentException('A gx:option requires a name.');
+            throw new InvalidArgumentException('A gx:option requires a name.');
         }
         if ($type !== null && trim($type) === '') {
-            throw new \InvalidArgumentException('A gx:option type must not be empty.');
+            throw new InvalidArgumentException('A gx:option type must not be empty.');
         }
 
         $this->type = $type;

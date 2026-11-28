@@ -1,7 +1,7 @@
 <?php
 
-use GeoData\KML\Reader;
-use GeoData\KMZ\Writer;
+use GeoData\KML\KMLReader;
+use GeoData\KMZ\KMZWriter;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -10,8 +10,8 @@ if ($argc < 3) {
     exit(1);
 }
 
-$document = (new Reader())->readFile($argv[1]);
-(new Writer())->writeFile($document, $argv[2]);
+$document = (new KMLReader())->readFile($argv[1]);
+(new KMZWriter())->writeFile($document, $argv[2]);
 
 fwrite(STDOUT, sprintf("Packaged %s as %s (main entry doc.kml)\n", $argv[1], $argv[2]));
-fwrite(STDOUT, "Relative resources are not bundled automatically; pass them explicitly to GeoData\\KMZ\\Writer.\n");
+fwrite(STDOUT, "Relative resources are not bundled automatically; pass them explicitly to GeoData\\KMZ\\KMZWriter.\n");

@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 
 /**
@@ -21,10 +22,10 @@ final class Pair
     public function __construct(string $key, ?string $styleUrl = null, ?StyleSelector $styleSelector = null)
     {
         if (trim($key) === '') {
-            throw new \InvalidArgumentException('A KML StyleMap Pair requires a key.');
+            throw new InvalidArgumentException('A KML StyleMap Pair requires a key.');
         }
         if ($styleUrl !== null && $styleSelector !== null) {
-            throw new \InvalidArgumentException('A KML StyleMap Pair must not both reference and embed a style.');
+            throw new InvalidArgumentException('A KML StyleMap Pair must not both reference and embed a style.');
         }
 
         $this->key = $key;

@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Presentation\Color;
 use GeoData\Model\Presentation\ResourceLink;
 use GeoData\Model\Presentation\Vec2;
@@ -34,10 +35,10 @@ final class ScreenOverlay extends AbstractFeature
     ) {
         parent::__construct($id, $targetId);
         if ($drawOrder !== null && $drawOrder < 0) {
-            throw new \InvalidArgumentException('KML ScreenOverlay drawOrder must not be negative.');
+            throw new InvalidArgumentException('KML ScreenOverlay drawOrder must not be negative.');
         }
         if ($rotation !== null && !is_finite($rotation)) {
-            throw new \InvalidArgumentException('KML ScreenOverlay rotation must be finite.');
+            throw new InvalidArgumentException('KML ScreenOverlay rotation must be finite.');
         }
 
         $this->color = $color;

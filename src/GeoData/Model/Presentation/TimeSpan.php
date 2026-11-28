@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML TimeSpan (or gx:TimeSpan). Either bound may be absent, as KML allows.
  */
@@ -17,7 +19,7 @@ final class TimeSpan extends TimePrimitive
     {
         parent::__construct($namespace);
         if (!in_array($namespace, [self::NS_KML, self::NS_GX], true)) {
-            throw new \InvalidArgumentException('A KML TimeSpan namespace must be the KML or gx namespace.');
+            throw new InvalidArgumentException('A KML TimeSpan namespace must be the KML or gx namespace.');
         }
 
         $this->begin = $begin;

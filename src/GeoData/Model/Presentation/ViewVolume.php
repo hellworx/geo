@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML ViewVolume: the projection volume of a PhotoOverlay.
  */
@@ -28,7 +30,7 @@ final class ViewVolume
             'near' => $near,
         ] as $name => $value) {
             if (!is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML ViewVolume %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML ViewVolume %s must be finite.', $name));
             }
         }
 

@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML LatLonAltBox: a geographic region with optional altitude bounds.
  */
@@ -27,24 +29,24 @@ final class LatLonAltBox
         ?string $altitudeMode = null
     ) {
         if (!is_finite($north) || !is_finite($south) || $north < -90.0 || $north > 90.0 || $south < -90.0 || $south > 90.0) {
-            throw new \InvalidArgumentException('KML LatLonAltBox latitudes must be finite and within -90 and 90.');
+            throw new InvalidArgumentException('KML LatLonAltBox latitudes must be finite and within -90 and 90.');
         }
         if (!is_finite($east) || !is_finite($west) || $east < -180.0 || $east > 180.0 || $west < -180.0 || $west > 180.0) {
-            throw new \InvalidArgumentException('KML LatLonAltBox longitudes must be finite and within -180 and 180.');
+            throw new InvalidArgumentException('KML LatLonAltBox longitudes must be finite and within -180 and 180.');
         }
         if ($north < $south) {
-            throw new \InvalidArgumentException('KML LatLonAltBox north must not be south of south.');
+            throw new InvalidArgumentException('KML LatLonAltBox north must not be south of south.');
         }
         foreach (['minAltitude' => $minAltitude, 'maxAltitude' => $maxAltitude] as $name => $value) {
             if ($value !== null && !is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML LatLonAltBox %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML LatLonAltBox %s must be finite.', $name));
             }
         }
         if ($minAltitude !== null && $maxAltitude !== null && $minAltitude > $maxAltitude) {
-            throw new \InvalidArgumentException('KML LatLonAltBox minAltitude must not exceed maxAltitude.');
+            throw new InvalidArgumentException('KML LatLonAltBox minAltitude must not exceed maxAltitude.');
         }
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid KML LatLonAltBox altitudeMode.');
+            throw new InvalidArgumentException('Invalid KML LatLonAltBox altitudeMode.');
         }
 
         $this->north = $north;

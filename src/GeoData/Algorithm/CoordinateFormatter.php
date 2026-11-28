@@ -2,6 +2,7 @@
 
 namespace GeoData\Algorithm;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Geometry\Position;
 
 /**
@@ -23,7 +24,7 @@ final class CoordinateFormatter
     private static function formatValue(float $value, string $axis, string $format, int $precision, bool $hemisphere): string
     {
         if ($precision < 0) {
-            throw new \InvalidArgumentException('Precision must not be negative.');
+            throw new InvalidArgumentException('Precision must not be negative.');
         }
 
         $negative = $value < 0;
@@ -47,7 +48,7 @@ final class CoordinateFormatter
             self::DD => $suffix . number_format($absolute, $precision, '.', '') . ($hemisphere ? $letter : ''),
             self::DDM => self::formatDdm($absolute, $precision, $hemisphere, $letter, $suffix),
             self::DMS => self::formatDms($absolute, $precision, $hemisphere, $letter, $suffix),
-            default => throw new \InvalidArgumentException(sprintf('Unknown coordinate format "%s".', $format)),
+            default => throw new InvalidArgumentException(sprintf('Unknown coordinate format "%s".', $format)),
         };
     }
 

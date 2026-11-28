@@ -1,9 +1,7 @@
 <?php
 
-namespace GeoData\GPX\Extension;
+namespace GeoData\Model\Extension;
 
-use GeoData\Model\Extension\ExtensionBag;
-use GeoData\Model\Extension\XmlElement;
 
 /**
  * Small codec/factory for the common Garmin TrackPointExtension v1 sensor

@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML IconStyle: icon, color, scale, heading and hot spot.
  */
@@ -25,13 +27,13 @@ final class IconStyle extends StyleOperand
         ?HotSpot $hotSpot = null
     ) {
         if ($colorMode !== null && !KmlValues::isColorMode($colorMode)) {
-            throw new \InvalidArgumentException('Invalid KML IconStyle colorMode.');
+            throw new InvalidArgumentException('Invalid KML IconStyle colorMode.');
         }
         if ($scale !== null && (!is_finite($scale) || $scale < 0.0)) {
-            throw new \InvalidArgumentException('KML IconStyle scale must not be negative.');
+            throw new InvalidArgumentException('KML IconStyle scale must not be negative.');
         }
         if ($heading !== null && !is_finite($heading)) {
-            throw new \InvalidArgumentException('KML IconStyle heading must be finite.');
+            throw new InvalidArgumentException('KML IconStyle heading must be finite.');
         }
 
         $this->color = $color;

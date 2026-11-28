@@ -1,8 +1,7 @@
 <?php
 
 use GeoData\Algorithm\Distance;
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
+use GeoData\GPX\GPXReader;
 use GeoData\Model\GPS\TrackPoint;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -12,7 +11,7 @@ if ($argc < 2) {
     exit(1);
 }
 
-$reader = new Reader();
+$reader = new GPXReader();
 $points = 0;
 $segments = 0;
 $distance = 0.0;
@@ -21,11 +20,11 @@ $minLat = $minLon = null;
 $maxLat = $maxLon = null;
 
 foreach ($reader->stream($argv[1]) as $event) {
-    if ($event->getName() === StreamEvent::TRACK_SEGMENT_START) {
+    if ($event['event'] === GPXReader::TRACK_SEGMENT_START) {
         $segments++;
         $previous = null;
-    } elseif ($event->getName() === StreamEvent::TRACK_POINT) {
-        $point = $event->getValue();
+    } elseif ($event['event'] === GPXReader::TRACK_POINT) {
+        $point = $event['value'];
         if (!$point instanceof TrackPoint) {
             continue;
         }

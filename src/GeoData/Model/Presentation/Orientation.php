@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML Orientation: heading, tilt and roll of a placed 3D model.
  */
@@ -15,7 +17,7 @@ final class Orientation
     {
         foreach (['heading' => $heading, 'tilt' => $tilt, 'roll' => $roll] as $name => $value) {
             if (!is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML Orientation %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML Orientation %s must be finite.', $name));
             }
         }
 

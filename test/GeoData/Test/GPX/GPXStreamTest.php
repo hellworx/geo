@@ -3,8 +3,7 @@
 namespace Tests\GeoData\GPX;
 
 use GeoData\Exception\ParseException;
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
+use GeoData\GPX\GPXReader;
 use GeoData\Model\Document;
 use GeoData\Model\Geometry\Position;
 use GeoData\Model\GPS\Route;
@@ -15,62 +14,62 @@ use PHPUnit\Framework\TestCase;
 
 class GPXStreamTest extends TestCase
 {
-    public function testStreamEventOrderAndValues(): void
+    public function testStreamOrderAndValues(): void
     {
         $path = $this->writeFixture($this->fixture());
 
         try {
-            $events = iterator_to_array((new Reader())->stream($path), false);
+            $events = iterator_to_array((new GPXReader())->stream($path), false);
         } finally {
             unlink($path);
         }
 
-        $names = array_map(static fn (StreamEvent $event): string => $event->getName(), $events);
+        $names = array_map(static fn (array $event): string => $event['event'], $events);
 
         $this->assertSame([
-            StreamEvent::DOCUMENT_START,
-            StreamEvent::METADATA,
-            StreamEvent::WAYPOINT,
-            StreamEvent::ROUTE_START,
-            StreamEvent::ROUTE_POINT,
-            StreamEvent::ROUTE_POINT,
-            StreamEvent::ROUTE_END,
-            StreamEvent::TRACK_START,
-            StreamEvent::TRACK_SEGMENT_START,
-            StreamEvent::TRACK_POINT,
-            StreamEvent::TRACK_SEGMENT_END,
-            StreamEvent::TRACK_SEGMENT_START,
-            StreamEvent::TRACK_POINT,
-            StreamEvent::TRACK_POINT,
-            StreamEvent::TRACK_SEGMENT_END,
-            StreamEvent::TRACK_END,
-            StreamEvent::DOCUMENT_END,
+            GPXReader::DOCUMENT_START,
+            GPXReader::METADATA,
+            GPXReader::WAYPOINT,
+            GPXReader::ROUTE_START,
+            GPXReader::ROUTE_POINT,
+            GPXReader::ROUTE_POINT,
+            GPXReader::ROUTE_END,
+            GPXReader::TRACK_START,
+            GPXReader::TRACK_SEGMENT_START,
+            GPXReader::TRACK_POINT,
+            GPXReader::TRACK_SEGMENT_END,
+            GPXReader::TRACK_SEGMENT_START,
+            GPXReader::TRACK_POINT,
+            GPXReader::TRACK_POINT,
+            GPXReader::TRACK_SEGMENT_END,
+            GPXReader::TRACK_END,
+            GPXReader::DOCUMENT_END,
         ], $names);
 
-        $this->assertInstanceOf(Document::class, $events[0]->getValue());
-        $this->assertSame('stream-test', $events[0]->getValue()->getCreator());
-        $this->assertInstanceOf(Metadata::class, $events[1]->getValue());
-        $this->assertSame('Stream', $events[1]->getValue()->getName());
-        $this->assertInstanceOf(Route::class, $events[3]->getValue());
-        $this->assertSame('Route', $events[3]->getValue()->getName());
-        $this->assertInstanceOf(Track::class, $events[7]->getValue());
-        $this->assertSame('Track', $events[7]->getValue()->getName());
+        $this->assertInstanceOf(Document::class, $events[0]['value']);
+        $this->assertSame('stream-test', $events[0]['value']->getCreator());
+        $this->assertInstanceOf(Metadata::class, $events[1]['value']);
+        $this->assertSame('Stream', $events[1]['value']->getName());
+        $this->assertInstanceOf(Route::class, $events[3]['value']);
+        $this->assertSame('Route', $events[3]['value']->getName());
+        $this->assertInstanceOf(Track::class, $events[7]['value']);
+        $this->assertSame('Track', $events[7]['value']->getName());
 
         $points = array_values(array_filter(
             $events,
-            static fn (StreamEvent $event): bool => $event->getName() === StreamEvent::TRACK_POINT
+            static fn (array $event): bool => $event['event'] === GPXReader::TRACK_POINT
         ));
         $this->assertCount(3, $points);
-        $first = $points[0]->getValue();
+        $first = $points[0]['value'];
         $this->assertInstanceOf(TrackPoint::class, $first);
         $this->assertSame(1.0, $first->getPosition()->getLongitude());
         $this->assertSame(101.0, $first->getPosition()->getAltitude());
         $this->assertSame('2026-01-01T10:00:00Z', $first->getTime()?->format('Y-m-d\TH:i:s\Z'));
 
-        $last = $points[2]->getValue();
+        $last = $points[2]['value'];
         $this->assertSame(4.0, $last->getPosition()->getLongitude());
 
-        $document = $events[count($events) - 1]->getValue();
+        $document = $events[count($events) - 1]['value'];
         $this->assertInstanceOf(Document::class, $document);
         $this->assertSame('Stream', $document->getMetadata()?->getName());
     }
@@ -78,7 +77,7 @@ class GPXStreamTest extends TestCase
     public function testStreamRejectsMissingFile(): void
     {
         $this->expectException(ParseException::class);
-        iterator_to_array((new Reader())->stream('/nonexistent/file.gpx'));
+        iterator_to_array((new GPXReader())->stream('/nonexistent/file.gpx'));
     }
 
     public function testTruncatedStreamDoesNotEmitCompletionEvents(): void
@@ -90,14 +89,14 @@ class GPXStreamTest extends TestCase
 
         $names = [];
         try {
-            foreach ((new Reader())->stream($path) as $event) {
-                $names[] = $event->getName();
+            foreach ((new GPXReader())->stream($path) as $event) {
+                $names[] = $event['event'];
             }
             $this->fail('Truncated stream should throw.');
         } catch (ParseException $exception) {
-            $this->assertNotContains(StreamEvent::TRACK_SEGMENT_END, $names);
-            $this->assertNotContains(StreamEvent::TRACK_END, $names);
-            $this->assertNotContains(StreamEvent::DOCUMENT_END, $names);
+            $this->assertNotContains(GPXReader::TRACK_SEGMENT_END, $names);
+            $this->assertNotContains(GPXReader::TRACK_END, $names);
+            $this->assertNotContains(GPXReader::DOCUMENT_END, $names);
         } finally {
             unlink($path);
         }
@@ -111,7 +110,7 @@ class GPXStreamTest extends TestCase
 
         try {
             $this->expectException(ParseException::class);
-            iterator_to_array((new Reader())->stream($path));
+            iterator_to_array((new GPXReader())->stream($path));
         } finally {
             unlink($path);
         }
@@ -122,12 +121,12 @@ class GPXStreamTest extends TestCase
         $path = $this->writeFixture($this->fixture());
 
         try {
-            $reader = new Reader();
+            $reader = new GPXReader();
             $full = $reader->readFile($path);
 
             $count = 0;
             foreach ($reader->stream($path) as $event) {
-                if ($event->getName() === StreamEvent::TRACK_POINT) {
+                if ($event['event'] === GPXReader::TRACK_POINT) {
                     $count++;
                 }
             }

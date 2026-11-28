@@ -2,6 +2,8 @@
 
 namespace GeoData\Model;
 
+use GeoData\Exception\InvalidArgumentException;
+
 final class Bounds
 {
     private float $minLatitude;
@@ -13,14 +15,14 @@ final class Bounds
     {
         foreach ([$minLatitude, $minLongitude, $maxLatitude, $maxLongitude] as $value) {
             if (!is_finite($value)) {
-                throw new \InvalidArgumentException('Bounds must be finite.');
+                throw new InvalidArgumentException('Bounds must be finite.');
             }
         }
         if ($minLatitude < -90.0 || $maxLatitude > 90.0 || $minLatitude > $maxLatitude) {
-            throw new \InvalidArgumentException('Bounds latitudes must be ordered within -90 and 90 degrees.');
+            throw new InvalidArgumentException('Bounds latitudes must be ordered within -90 and 90 degrees.');
         }
         if ($minLongitude < -180.0 || $minLongitude > 180.0 || $maxLongitude < -180.0 || $maxLongitude > 180.0) {
-            throw new \InvalidArgumentException('Bounds longitudes must be within -180 and 180 degrees.');
+            throw new InvalidArgumentException('Bounds longitudes must be within -180 and 180 degrees.');
         }
         $this->minLatitude = $minLatitude;
         $this->minLongitude = $minLongitude;

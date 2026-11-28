@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 
 /**
@@ -25,7 +26,7 @@ final class PlacedModel
         ?ExtensionBag $unknown = null
     ) {
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid KML Model altitudeMode.');
+            throw new InvalidArgumentException('Invalid KML Model altitudeMode.');
         }
 
         $this->link = $link;

@@ -2,6 +2,8 @@
 
 namespace GeoData\GeoJSON;
 
+use GeoData\Exception\InvalidArgumentException;
+use GeoData\Exception\RuntimeException;
 use GeoData\Model\Document;
 use GeoData\Model\Feature;
 use GeoData\Model\Geometry\BoundingBox;
@@ -24,7 +26,7 @@ use GeoData\WriterInterface;
  * FeatureCollections are streamed one feature at a time when writing to a file,
  * so a large collection does not need one big JSON string.
  */
-final class Writer implements WriterInterface
+final class GeoJSONWriter implements WriterInterface
 {
     private const JSON_FLAGS = JSON_UNESCAPED_SLASHES
         | JSON_UNESCAPED_UNICODE
@@ -37,14 +39,14 @@ final class Writer implements WriterInterface
             $json = $this->writeString($document);
             $written = file_put_contents($path, $json);
             if ($written === false || $written !== strlen($json)) {
-                throw new \RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+                throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
             }
             return;
         }
 
         $handle = fopen($path, 'wb');
         if ($handle === false) {
-            throw new \RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+            throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
         }
 
         $completed = false;
@@ -80,7 +82,7 @@ final class Writer implements WriterInterface
         } finally {
             $closed = fclose($handle);
             if ($completed && !$closed) {
-                throw new \RuntimeException(sprintf('Unable to close GeoJSON file "%s".', $path));
+                throw new RuntimeException(sprintf('Unable to close GeoJSON file "%s".', $path));
             }
         }
     }
@@ -92,7 +94,7 @@ final class Writer implements WriterInterface
         if ($rootType === 'Feature') {
             $features = $document->getFeatures();
             if (count($features) !== 1) {
-                throw new \InvalidArgumentException('A GeoJSON Feature root requires exactly one feature.');
+                throw new InvalidArgumentException('A GeoJSON Feature root requires exactly one feature.');
             }
             $object = $this->featureToObject($features[0]);
         } elseif ($rootType === 'FeatureCollection') {
@@ -139,10 +141,10 @@ final class Writer implements WriterInterface
         if ($feature->hasId()) {
             $id = $feature->getId();
             if (!is_string($id) && !is_int($id) && !is_float($id)) {
-                throw new \InvalidArgumentException('A GeoJSON feature id must be a string or number.');
+                throw new InvalidArgumentException('A GeoJSON feature id must be a string or number.');
             }
             if (is_float($id) && !is_finite($id)) {
-                throw new \InvalidArgumentException('A GeoJSON feature id must be finite.');
+                throw new InvalidArgumentException('A GeoJSON feature id must be finite.');
             }
             $object->id = $id;
         }
@@ -151,7 +153,7 @@ final class Writer implements WriterInterface
             : null;
         $properties = $feature->getProperties();
         if ($properties !== null && !$properties instanceof \stdClass && !is_array($properties)) {
-            throw new \InvalidArgumentException('Feature properties must be an object, array or null.');
+            throw new InvalidArgumentException('Feature properties must be an object, array or null.');
         }
         $object->properties = $this->propertiesToObject($properties);
         $bbox = $feature->getBoundingBox();
@@ -216,7 +218,7 @@ final class Writer implements WriterInterface
                 $object->geometries[] = $this->geometryToObject($child);
             }
         } else {
-            throw new \InvalidArgumentException(sprintf('Unsupported geometry "%s".', get_class($geometry)));
+            throw new InvalidArgumentException(sprintf('Unsupported geometry "%s".', get_class($geometry)));
         }
 
         $bbox = $geometry->getBoundingBox();
@@ -267,7 +269,7 @@ final class Writer implements WriterInterface
     private function assertLineString(LineString $line): void
     {
         if ($line->count() !== 0 && $line->count() < 2) {
-            throw new \InvalidArgumentException('A GeoJSON LineString needs at least two positions.');
+            throw new InvalidArgumentException('A GeoJSON LineString needs at least two positions.');
         }
     }
 
@@ -277,10 +279,10 @@ final class Writer implements WriterInterface
             return;
         }
         if ($ring->count() < 4) {
-            throw new \InvalidArgumentException('A GeoJSON linear ring needs at least four positions.');
+            throw new InvalidArgumentException('A GeoJSON linear ring needs at least four positions.');
         }
         if (!$ring->isClosed()) {
-            throw new \InvalidArgumentException('A GeoJSON linear ring must be closed.');
+            throw new InvalidArgumentException('A GeoJSON linear ring must be closed.');
         }
     }
 
@@ -293,7 +295,7 @@ final class Writer implements WriterInterface
             }
         }
         if ($dimensions > 0 && $bbox->getDimensions() !== $dimensions) {
-            throw new \InvalidArgumentException(sprintf(
+            throw new InvalidArgumentException(sprintf(
                 'A GeoJSON bbox has %d dimensions but its features have %d.',
                 $bbox->getDimensions(),
                 $dimensions
@@ -305,7 +307,7 @@ final class Writer implements WriterInterface
     {
         $dimensions = $this->geometryDimensions($geometry);
         if ($dimensions > 0 && $bbox->getDimensions() !== $dimensions) {
-            throw new \InvalidArgumentException(sprintf(
+            throw new InvalidArgumentException(sprintf(
                 'A GeoJSON bbox has %d dimensions but its geometry has %d.',
                 $bbox->getDimensions(),
                 $dimensions
@@ -409,7 +411,7 @@ final class Writer implements WriterInterface
     {
         $written = fwrite($handle, $contents);
         if ($written === false || $written !== strlen($contents)) {
-            throw new \RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
+            throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
         }
     }
 

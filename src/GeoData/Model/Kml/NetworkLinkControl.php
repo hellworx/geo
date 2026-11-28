@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 use GeoData\Model\Extension\XmlElement;
 use GeoData\Model\Presentation\KmlTime;
@@ -38,11 +39,11 @@ final class NetworkLinkControl
     ) {
         foreach (['minRefreshPeriod' => $minRefreshPeriod, 'maxSessionLength' => $maxSessionLength] as $name => $value) {
             if ($value !== null && !is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML NetworkLinkControl %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML NetworkLinkControl %s must be finite.', $name));
             }
         }
         if ($linkSnippetMaxLines !== null && $linkSnippetMaxLines < 0) {
-            throw new \InvalidArgumentException('KML NetworkLinkControl linkSnippet maxLines must not be negative.');
+            throw new InvalidArgumentException('KML NetworkLinkControl linkSnippet maxLines must not be negative.');
         }
 
         $this->minRefreshPeriod = $minRefreshPeriod;

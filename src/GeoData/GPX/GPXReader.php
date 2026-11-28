@@ -27,9 +27,22 @@ use GeoData\ReaderInterface;
  * Unknown namespaced extension markup is preserved as generic XmlElement trees.
  * Schema locations are never fetched and DTDs are rejected.
  */
-final class Reader implements ReaderInterface
+final class GPXReader implements ReaderInterface
 {
     private const NS = 'http://www.topografix.com/GPX/1/1';
+
+    public const DOCUMENT_START = 'documentStart';
+    public const METADATA = 'metadata';
+    public const WAYPOINT = 'waypoint';
+    public const ROUTE_START = 'routeStart';
+    public const ROUTE_POINT = 'routePoint';
+    public const ROUTE_END = 'routeEnd';
+    public const TRACK_START = 'trackStart';
+    public const TRACK_SEGMENT_START = 'trackSegmentStart';
+    public const TRACK_POINT = 'trackPoint';
+    public const TRACK_SEGMENT_END = 'trackSegmentEnd';
+    public const TRACK_END = 'trackEnd';
+    public const DOCUMENT_END = 'documentEnd';
 
     public function readFile(string $path): Document
     {
@@ -72,10 +85,12 @@ final class Reader implements ReaderInterface
     }
 
     /**
-     * Bounded-memory GPX stream. Track and route points are emitted one at a
-     * time and are not accumulated in the document graph.
+     * Bounded-memory GPX stream. Events are arrays with an "event" name, one
+     * of the class constants, and the typed model object as "value". Track and
+     * route points are emitted one at a time and are not accumulated in the
+     * document graph.
      *
-     * @return \Generator<int, StreamEvent>
+     * @return \Generator<int, array{event: string, value: mixed}>
      */
     public function stream(string $path): \Generator
     {
@@ -100,7 +115,7 @@ final class Reader implements ReaderInterface
                 }
             }
             $document = $this->createDocument($reader);
-            yield new StreamEvent(StreamEvent::DOCUMENT_START, $document);
+            yield ['event' => self::DOCUMENT_START, 'value' => $document];
 
             if (!$reader->isEmptyElement) {
                 $rootDepth = $reader->depth;
@@ -125,13 +140,16 @@ final class Reader implements ReaderInterface
                         case 'metadata':
                             $metadata = $this->parseMetadata($reader);
                             $document->setMetadata($metadata);
-                            yield new StreamEvent(StreamEvent::METADATA, $metadata);
+                            yield ['event' => self::METADATA, 'value' => $metadata];
                             break;
                         case 'wpt':
-                            yield new StreamEvent(
-                                StreamEvent::WAYPOINT,
-                                $this->parsePoint($reader, static fn (Position $p): Waypoint => new Waypoint($p))
-                            );
+                            yield [
+                                'event' => self::WAYPOINT,
+                                'value' => $this->parsePoint(
+                                    $reader,
+                                    static fn (Position $p): Waypoint => new Waypoint($p)
+                                ),
+                            ];
                             break;
                         case 'rte':
                             yield from $this->streamRoute($reader);
@@ -154,7 +172,7 @@ final class Reader implements ReaderInterface
             }
 
             $this->assertDocumentEnd($reader);
-            yield new StreamEvent(StreamEvent::DOCUMENT_END, $document);
+            yield ['event' => self::DOCUMENT_END, 'value' => $document];
         } finally {
             $reader->close();
             libxml_clear_errors();
@@ -163,7 +181,7 @@ final class Reader implements ReaderInterface
     }
 
     /**
-     * @return \Generator<int, StreamEvent>
+     * @return \Generator<int, array{event: string, value: mixed}>
      */
     private function streamRoute(\XMLReader $reader): \Generator
     {
@@ -214,12 +232,15 @@ final class Reader implements ReaderInterface
                     case 'rtept':
                         if (!$started) {
                             $started = true;
-                            yield new StreamEvent(StreamEvent::ROUTE_START, $route);
+                            yield ['event' => self::ROUTE_START, 'value' => $route];
                         }
-                        yield new StreamEvent(
-                            StreamEvent::ROUTE_POINT,
-                            $this->parsePoint($reader, static fn (Position $p): RoutePoint => new RoutePoint($p))
-                        );
+                        yield [
+                            'event' => self::ROUTE_POINT,
+                            'value' => $this->parsePoint(
+                                $reader,
+                                static fn (Position $p): RoutePoint => new RoutePoint($p)
+                            ),
+                        ];
                         break;
                     default:
                         $this->skipElement($reader);
@@ -232,13 +253,13 @@ final class Reader implements ReaderInterface
             throw new ParseException('Unexpected end of GPX route.');
         }
         if (!$started) {
-            yield new StreamEvent(StreamEvent::ROUTE_START, $route);
+            yield ['event' => self::ROUTE_START, 'value' => $route];
         }
-        yield new StreamEvent(StreamEvent::ROUTE_END, $route);
+        yield ['event' => self::ROUTE_END, 'value' => $route];
     }
 
     /**
-     * @return \Generator<int, StreamEvent>
+     * @return \Generator<int, array{event: string, value: mixed}>
      */
     private function streamTrack(\XMLReader $reader): \Generator
     {
@@ -289,7 +310,7 @@ final class Reader implements ReaderInterface
                     case 'trkseg':
                         if (!$started) {
                             $started = true;
-                            yield new StreamEvent(StreamEvent::TRACK_START, $track);
+                            yield ['event' => self::TRACK_START, 'value' => $track];
                         }
                         yield from $this->streamTrackSegment($reader);
                         break;
@@ -304,19 +325,19 @@ final class Reader implements ReaderInterface
             throw new ParseException('Unexpected end of GPX track.');
         }
         if (!$started) {
-            yield new StreamEvent(StreamEvent::TRACK_START, $track);
+            yield ['event' => self::TRACK_START, 'value' => $track];
         }
-        yield new StreamEvent(StreamEvent::TRACK_END, $track);
+        yield ['event' => self::TRACK_END, 'value' => $track];
     }
 
     /**
-     * @return \Generator<int, StreamEvent>
+     * @return \Generator<int, array{event: string, value: mixed}>
      */
     private function streamTrackSegment(\XMLReader $reader): \Generator
     {
         $segment = new TrackSegment();
         $closed = $reader->isEmptyElement;
-        yield new StreamEvent(StreamEvent::TRACK_SEGMENT_START, $segment);
+        yield ['event' => self::TRACK_SEGMENT_START, 'value' => $segment];
 
         if (!$reader->isEmptyElement) {
             $depth = $reader->depth;
@@ -334,10 +355,13 @@ final class Reader implements ReaderInterface
                 }
 
                 if ($reader->localName === 'trkpt') {
-                    yield new StreamEvent(
-                        StreamEvent::TRACK_POINT,
-                        $this->parsePoint($reader, static fn (Position $p): TrackPoint => new TrackPoint($p))
-                    );
+                    yield [
+                        'event' => self::TRACK_POINT,
+                        'value' => $this->parsePoint(
+                            $reader,
+                            static fn (Position $p): TrackPoint => new TrackPoint($p)
+                        ),
+                    ];
                 } elseif ($reader->localName === 'extensions') {
                     $this->parseExtensions($reader, $segment->getExtensions());
                 } else {
@@ -349,7 +373,7 @@ final class Reader implements ReaderInterface
         if (!$closed) {
             throw new ParseException('Unexpected end of GPX track segment.');
         }
-        yield new StreamEvent(StreamEvent::TRACK_SEGMENT_END, $segment);
+        yield ['event' => self::TRACK_SEGMENT_END, 'value' => $segment];
     }
 
     private function createDocument(\XMLReader $reader): Document

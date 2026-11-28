@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml\Geometry;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Geometry\Position;
 
 /**
@@ -19,7 +20,7 @@ final class GxLatLonQuad extends AbstractGeometry
     {
         parent::__construct($id, $targetId);
         if (count($positions) !== 4) {
-            throw new \InvalidArgumentException('gx:LatLonQuad requires exactly four corner positions.');
+            throw new InvalidArgumentException('gx:LatLonQuad requires exactly four corner positions.');
         }
 
         $this->positions = array_values($positions);

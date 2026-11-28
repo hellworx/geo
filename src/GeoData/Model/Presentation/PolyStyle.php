@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML PolyStyle: color, fill and outline flags.
  */
@@ -21,7 +23,7 @@ final class PolyStyle extends StyleOperand
         ?bool $outline = null
     ) {
         if ($colorMode !== null && !KmlValues::isColorMode($colorMode)) {
-            throw new \InvalidArgumentException('Invalid KML PolyStyle colorMode.');
+            throw new InvalidArgumentException('Invalid KML PolyStyle colorMode.');
         }
 
         $this->color = $color;

@@ -16,29 +16,35 @@ interface WriterInterface {
 
 | Format | Classes | Notes |
 |---|---|---|
-| GPX 1.1 | `GeoData\GPX\Reader`, `Writer` | also `stream()` and incremental writing |
-| GeoJSON | `GeoData\GeoJSON\Reader`, `Writer` | geometry, Feature and FeatureCollection roots |
-| KML 2.2/2.3 | `GeoData\KML\Reader`, `Writer` | needs `Document::getKml()` |
-| KMZ | `GeoData\KMZ\Reader`, `Writer` | needs `ext-zip`, lazy resources |
+| GPX 1.1 | `GeoData\GPX\GPXReader`, `GPXWriter` | also `stream()` and incremental writing |
+| GeoJSON | `GeoData\GeoJSON\GeoJSONReader`, `GeoJSONWriter` | geometry, Feature and FeatureCollection roots |
+| KML 2.2/2.3 | `GeoData\KML\KMLReader`, `KMLWriter` | needs `Document::getKml()` |
+| KMZ | `GeoData\KMZ\KMZReader`, `KMZWriter` | needs `ext-zip`, lazy resources |
 
-Readers throw `Exception\ParseException` (a `GeoDataException`, which extends
-`RuntimeException`) for malformed input. Writers throw `InvalidArgumentException`
-for invalid model values and `RuntimeException` for I/O problems. Nothing is
-fetched from the network and DTDs are rejected.
+Every format ships exactly one reader and one writer; there are no other
+classes per format and no cross-format conversion.
+
+All errors come from `GeoData\Exception` and implement the `GeoDataException`
+interface. `ParseException` (malformed input) and `ConvergenceException` extend
+the library `RuntimeException`; `InvalidArgumentException`, `LogicException` and
+`RuntimeException` extend their SPL counterparts, so catching either the
+library class or the SPL one works. Nothing is fetched from the network and
+DTDs are rejected.
 
 ```php
-use GeoData\GeoJSON\Reader;
-use GeoData\GeoJSON\Writer;
+use GeoData\GeoJSON\GeoJSONReader;
+use GeoData\GeoJSON\GeoJSONWriter;
 
-$document = (new Reader())->readFile('cities.geojson');
-$json = (new Writer())->writeString($document);
+$document = (new GeoJSONReader())->readFile('cities.geojson');
+$json = (new GeoJSONWriter())->writeString($document);
 ```
 
 ## GPX streaming
 
-Whole-document `readFile()` materializes every point. `stream()` yields
-`StreamEvent`s and keeps only the current element in memory, which is what makes
-files over 100 MiB practical.
+Whole-document `readFile()` materializes every point. `stream()` yields array
+events with the event name under `event` (one of the `GPXReader` constants) and
+the typed model object under `value`, and keeps only the current element in
+memory, which is what makes files over 100 MiB practical.
 
 | Event | Value |
 |---|---|
@@ -50,12 +56,11 @@ files over 100 MiB practical.
 | `documentEnd` | `Document` with accumulated root extensions |
 
 ```php
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
+use GeoData\GPX\GPXReader;
 
-foreach ((new Reader())->stream('huge.gpx') as $event) {
-    if ($event->getName() === StreamEvent::TRACK_POINT) {
-        $point = $event->getValue();   // GeoData\Model\GPS\TrackPoint
+foreach ((new GPXReader())->stream('huge.gpx') as $event) {
+    if ($event['event'] === GPXReader::TRACK_POINT) {
+        $point = $event['value'];   // GeoData\Model\GPS\TrackPoint
     }
 }
 ```
@@ -63,12 +68,12 @@ foreach ((new Reader())->stream('huge.gpx') as $event) {
 Writing is incremental too: `start()` (file) or `startString()` (memory), then
 the elements in GPX order, then `end()`, which returns the XML for
 `startString()` and `null` for `start()`. Calls out of order raise
-`LogicException`.
+`Exception\LogicException`.
 
 ```php
-use GeoData\GPX\Writer;
+use GeoData\GPX\GPXWriter;
 
-$writer = new Writer();
+$writer = new GPXWriter();
 $writer->start('out.gpx', 'my-app');
 $writer->writeWaypoint($waypoint);
 $writer->startTrack($track);
@@ -79,33 +84,32 @@ $writer->endTrack();
 $writer->end();
 ```
 
-`newStream()` returns a `StreamWriter` that applies reader events directly, so
-copying or filtering a stream needs no intermediate document:
+`apply()` takes one reader event, so copying or filtering a stream needs no
+intermediate document:
 
 ```php
 $writer->start('copy.gpx', 'my-app');
-$stream = $writer->newStream();
-foreach ((new Reader())->stream('huge.gpx') as $event) {
-    if ($event->getName() !== StreamEvent::WAYPOINT) {
-        $stream->apply($event);
+foreach ((new GPXReader())->stream('huge.gpx') as $event) {
+    if ($event['event'] !== GPXReader::WAYPOINT) {
+        $writer->apply($event);
     }
 }
 $writer->end();
 ```
 
-Full-document `GPX\Writer::writeFile()` uses the same incremental core, so
+Full-document `GPXWriter::writeFile()` uses the same incremental core, so
 output order is identical either way.
 
 ## KMZ resources
 
-`KMZ\Reader::readFile()` picks the main KML entry (`doc.kml`, else the first
+`KMZReader::readFile()` picks the main KML entry (`doc.kml`, else the first
 root-level `.kml`, else the first nested `.kml`), parses it and attaches a
 `ResourceRepository` to `KmlRoot::getResources()`. Entries stay in the archive:
 
 ```php
-use GeoData\KMZ\Reader;
+use GeoData\KMZ\KMZReader;
 
-$document = (new Reader())->readFile('map.kmz');
+$document = (new KMZReader())->readFile('map.kmz');
 $resources = $document->getKml()?->getResources();
 
 $name = $resources?->resolve('images/ground.png');  // entry name or null
@@ -119,7 +123,7 @@ external URLs and paths that escape the archive. Call `close()` when finished
 with a document read from a file. `readString()` must keep contents in memory,
 because its temporary archive cannot outlive the call.
 
-`KMZ\Writer::writeFile(Document $document, string $path, array $resources = [],
+`KMZWriter::writeFile(Document $document, string $path, array $resources = [],
 string $mainEntry = 'doc.kml')` stores the KML plus explicit resources, keyed by
 the entry names the KML links to. Links are never rewritten. With no explicit
 resources, a document read from KMZ copies its original ones. The main entry
@@ -127,24 +131,6 @@ name must end in `.kml`.
 
 The reader constructor caps are 128 MiB per entry, 512 MiB total, 4096 entries
 and a 200-fold compression ratio.
-
-## Converting formats
-
-Conversion is explicit and lossy; the library does not guess a mapping during
-read or write.
-
-```php
-use GeoData\KML\Converter;
-
-$kml = Converter::fromGps($gpx);   // waypoints, routes and tracks -> placemarks
-$gpx = Converter::toGps($kml);
-```
-
-`fromGps()` drops GPX point metadata and extensions; `toGps()` drops styles,
-views, regions, overlays, folders, tours and ExtendedData. Report the losses, as
-the examples do. `GxTrack::toTrack()` and `GxTrack::fromTrack()` move a single
-gx track to and from `Model\GPS\Track`; `fromTrack()` requires a timestamp on
-every point.
 
 ## Algorithms
 

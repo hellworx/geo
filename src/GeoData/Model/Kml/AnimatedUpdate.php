@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * gx:AnimatedUpdate: apply an Update during a tour.
  */
@@ -16,7 +18,7 @@ final class AnimatedUpdate extends TourPrimitive
     {
         parent::__construct($duration);
         if ($delayedStart !== null && (!is_finite($delayedStart) || $delayedStart < 0.0)) {
-            throw new \InvalidArgumentException('gx:AnimatedUpdate delayedStart must not be negative.');
+            throw new InvalidArgumentException('gx:AnimatedUpdate delayedStart must not be negative.');
         }
 
         $this->delayedStart = $delayedStart;

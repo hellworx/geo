@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\GPS;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 use GeoData\Model\Link;
 
@@ -86,7 +87,7 @@ abstract class Path
     public function setNumber(?int $number): void
     {
         if ($number !== null && $number < 0) {
-            throw new \InvalidArgumentException('Route and track numbers must not be negative.');
+            throw new InvalidArgumentException('Route and track numbers must not be negative.');
         }
         $this->number = $number;
     }

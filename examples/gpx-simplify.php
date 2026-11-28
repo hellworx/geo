@@ -1,8 +1,8 @@
 <?php
 
 use GeoData\Algorithm\Simplify;
-use GeoData\GPX\Reader;
-use GeoData\GPX\Writer;
+use GeoData\GPX\GPXReader;
+use GeoData\GPX\GPXWriter;
 use GeoData\Model\Document;
 use GeoData\Model\GPS\Path;
 use GeoData\Model\GPS\Track;
@@ -25,7 +25,7 @@ if (!is_finite($tolerance) || $tolerance < 0) {
     exit(1);
 }
 
-$source = (new Reader())->readFile($argv[1]);
+$source = (new GPXReader())->readFile($argv[1]);
 $output = new Document();
 $output->setCreator($source->getCreator() ?? 'hellworx/geodata');
 $output->setVersion($source->getVersion());
@@ -72,7 +72,7 @@ foreach ($source->getTracks() as $sourceTrack) {
     $output->addTrack($track);
 }
 
-(new Writer())->writeFile($output, $argv[2]);
+(new GPXWriter())->writeFile($output, $argv[2]);
 fwrite(STDOUT, sprintf(
     "Simplified %d points to %d with %.1f m tolerance; wrote %s\n",
     $before,

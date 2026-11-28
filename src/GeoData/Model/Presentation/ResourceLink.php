@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 
 /**
@@ -57,7 +58,7 @@ final class ResourceLink
             [self::REFRESH_ONCHANGE, self::REFRESH_ONINTERVAL, self::REFRESH_ONEXPIRE, self::REFRESH_ALWAYS, self::REFRESH_ONREQUEST],
             true
         )) {
-            throw new \InvalidArgumentException('Invalid KML refreshMode.');
+            throw new InvalidArgumentException('Invalid KML refreshMode.');
         }
         if ($viewRefreshMode !== null && !in_array(
             $viewRefreshMode,
@@ -70,19 +71,19 @@ final class ResourceLink
             ],
             true
         )) {
-            throw new \InvalidArgumentException('Invalid KML viewRefreshMode.');
+            throw new InvalidArgumentException('Invalid KML viewRefreshMode.');
         }
         if ($refreshInterval < 0.0) {
-            throw new \InvalidArgumentException('KML refreshInterval must not be negative.');
+            throw new InvalidArgumentException('KML refreshInterval must not be negative.');
         }
         if ($viewRefreshTime < 0.0) {
-            throw new \InvalidArgumentException('KML viewRefreshTime must not be negative.');
+            throw new InvalidArgumentException('KML viewRefreshTime must not be negative.');
         }
         // gx:w and gx:h may be -1, meaning unspecified.
         foreach (['gxX' => $gxX, 'gxY' => $gxY, 'gxW' => $gxW, 'gxH' => $gxH] as $name => $value) {
             $minimum = ($name === 'gxW' || $name === 'gxH') ? -1 : 0;
             if ($value !== null && $value < $minimum) {
-                throw new \InvalidArgumentException(sprintf('KML Link %s must not be below %d.', $name, $minimum));
+                throw new InvalidArgumentException(sprintf('KML Link %s must not be below %d.', $name, $minimum));
             }
         }
 

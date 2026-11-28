@@ -3,9 +3,9 @@
 namespace Tests\GeoData\GPX;
 
 use GeoData\Exception\ParseException;
-use GeoData\GPX\Extension\TrackPointExtension;
-use GeoData\GPX\Reader;
-use GeoData\GPX\Writer;
+use GeoData\Model\Extension\TrackPointExtension;
+use GeoData\GPX\GPXReader;
+use GeoData\GPX\GPXWriter;
 use GeoData\Model\GPS\Track;
 use GeoData\Model\GPS\TrackPoint;
 use GeoData\Model\GPS\TrackSegment;
@@ -18,13 +18,13 @@ class GPXTest extends TestCase
     private const CORE = 'http://www.topografix.com/GPX/1/1';
     private const TPX = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v1';
 
-    private Reader $reader;
-    private Writer $writer;
+    private GPXReader $reader;
+    private GPXWriter $writer;
 
     protected function setUp(): void
     {
-        $this->reader = new Reader();
-        $this->writer = new Writer();
+        $this->reader = new GPXReader();
+        $this->writer = new GPXWriter();
     }
 
     public function testReadsCompleteCoreDocument(): void

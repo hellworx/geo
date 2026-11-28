@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML Scale: x/y/z scale factors of a placed 3D model.
  */
@@ -15,7 +17,7 @@ final class Scale
     {
         foreach (['x' => $x, 'y' => $y, 'z' => $z] as $name => $value) {
             if (!is_finite($value)) {
-                throw new \InvalidArgumentException(sprintf('KML Scale %s must be finite.', $name));
+                throw new InvalidArgumentException(sprintf('KML Scale %s must be finite.', $name));
             }
         }
 

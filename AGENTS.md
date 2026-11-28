@@ -6,6 +6,7 @@
 - YAGNI - You Ain't Gonna Need It
 - Update AGENTS.md with relevant development information
 - Update README.md and other docs when necessary
+- Don't commit anything without human permission
 
 ## Project
 
@@ -34,18 +35,20 @@ PHPDoc stay the per-method reference; doc snippets must match real signatures.
 ```
 src/GeoData/
 ├── Algorithm/   Distance, CoordinateParser/Formatter, Statistics, Simplify
-├── GeoJSON/     Reader, Writer
-├── GPX/         Reader (full + stream), Writer, StreamWriter, StreamEvent
-├── KML/         Reader, Writer, Converter
-├── KMZ/         Reader, Writer
+├── GeoJSON/     GeoJSONReader, GeoJSONWriter
+├── GPX/         GPXReader (full + stream), GPXWriter (full + incremental + apply)
+├── KML/         KMLReader, KMLWriter
+├── KMZ/         KMZReader, KMZWriter
 ├── Model/
 │   ├── Kml/             AbstractObject/Feature/Container, features, geometries,
 │   │                    tours, updates, KmlRoot
 │   ├── Presentation/    styles, colors, views, time, regions, overlays, links
 │   ├── Data/            ExtendedData/Schema, ResourceRepository
 │   ├── Geometry/ GPS/   format-neutral geometry and GPX points
-│   └── Extension/       ExtensionBag, XmlElement, XmlTreeReader/Writer
-├── Exception/   GeoDataException, ParseException, ConvergenceException
+│   └── Extension/       ExtensionBag, XmlElement, XmlTreeReader/Writer,
+│                        TrackPointExtension
+├── Exception/   GeoDataException (interface), RuntimeException, ParseException,
+│                ConvergenceException, InvalidArgumentException, LogicException
 ├── ReaderInterface.php
 └── WriterInterface.php
 ```
@@ -53,6 +56,15 @@ src/GeoData/
 ## Conventions and requirements
 
 - PHP 8.1 is the floor: `readonly`, enums and other 8.1 syntax are allowed.
+- Exactly one reader and one writer class per format directory, named after
+  the format (`GPXReader`, `GPXWriter`, ...); no other classes and no
+  cross-format conversion. Readers implement `ReaderInterface`, writers
+  implement `WriterInterface`.
+- Throw only library exceptions from `GeoData\Exception`; never throw bare SPL
+  classes. `GeoDataException` is the common interface; concrete classes extend
+  their SPL counterparts (`InvalidArgumentException`, `LogicException`,
+  `RuntimeException`, plus `ParseException` and `ConvergenceException`
+  extending the library `RuntimeException`).
 - No third-party runtime Composer dependencies. `ext-json`, `ext-xmlreader`,
   and `ext-xmlwriter` are required and declared; `ext-zip` is suggested and
   required only for KMZ (`GeoData\KMZ\*` fails clearly without it).
@@ -67,8 +79,8 @@ src/GeoData/
 - KML format-specific data lives on `Document::getKml()` (`Model\Kml\KmlRoot`).
   Preserve unmodelled KML/gx children in `getUnknown()` bags; Atom/xAL subtrees
   stay generic XML. KMZ resources are lazy and never extracted to disk.
-- KML conversion is explicit and lossy: use `KML\Converter` or
-  `GxTrack::toTrack()`, then report losses.
+- GPX streaming yields `array{event: string, value: mixed}` events named by
+  `GPXReader` constants; `GPXWriter::apply()` replays them.
 
 ## Makefile targets
 

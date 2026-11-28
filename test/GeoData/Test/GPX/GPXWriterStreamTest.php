@@ -3,9 +3,8 @@
 namespace Tests\GeoData\GPX;
 
 use GeoData\Exception\GeoDataException;
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
-use GeoData\GPX\Writer;
+use GeoData\GPX\GPXReader;
+use GeoData\GPX\GPXWriter;
 use GeoData\Model\Copyright;
 use GeoData\Model\Document;
 use GeoData\Model\Extension\XmlElement;
@@ -21,7 +20,7 @@ use GeoData\Model\Metadata;
 use GeoData\Model\Person;
 use PHPUnit\Framework\TestCase;
 
-final class GPXStreamWriterTest extends TestCase
+final class GPXWriterStreamTest extends TestCase
 {
     private const GARMIN = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v1';
 
@@ -41,9 +40,9 @@ final class GPXStreamWriterTest extends TestCase
     public function testIncrementalOutputMatchesDocumentOutput(): void
     {
         $document = $this->sampleDocument();
-        $documentOutput = (new Writer())->writeString($document);
+        $documentOutput = (new GPXWriter())->writeString($document);
 
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString($document->getCreator());
         $this->writeIncrementally($writer, $document);
 
@@ -53,18 +52,17 @@ final class GPXStreamWriterTest extends TestCase
     public function testAppliesReaderEventsAndRoundTrips(): void
     {
         $source = $this->tempFile('source');
-        file_put_contents($source, (new Writer())->writeString($this->sampleDocument()));
+        file_put_contents($source, (new GPXWriter())->writeString($this->sampleDocument()));
         $target = $this->tempFile('target');
 
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->start($target, 'GeoData tests');
-        $stream = $writer->newStream();
-        foreach ((new Reader())->stream($source) as $event) {
-            $stream->apply($event);
+        foreach ((new GPXReader())->stream($source) as $event) {
+            $writer->apply($event);
         }
         $this->assertNull($writer->end());
 
-        $document = (new Reader())->readFile($target);
+        $document = (new GPXReader())->readFile($target);
         $this->assertSame('GeoData tests', $document->getCreator());
         $this->assertSame('Sample', $document->getMetadata()?->getName());
         $this->assertCount(1, $document->getWaypoints());
@@ -88,13 +86,12 @@ final class GPXStreamWriterTest extends TestCase
     public function testStreamCopyMatchesDocumentWriterOutput(): void
     {
         $source = $this->tempFile('source');
-        file_put_contents($source, (new Writer())->writeString($this->sampleDocument()));
+        file_put_contents($source, (new GPXWriter())->writeString($this->sampleDocument()));
 
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('GeoData tests');
-        $stream = $writer->newStream();
-        foreach ((new Reader())->stream($source) as $event) {
-            $stream->apply($event);
+        foreach ((new GPXReader())->stream($source) as $event) {
+            $writer->apply($event);
         }
 
         $this->assertXmlStringEqualsXmlString(
@@ -105,7 +102,7 @@ final class GPXStreamWriterTest extends TestCase
 
     public function testRejectsPointOutsideOpenSegment(): void
     {
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('x');
         $writer->startTrack(new Track());
 
@@ -115,7 +112,7 @@ final class GPXStreamWriterTest extends TestCase
 
     public function testRejectsOutOfSchemaOrderContent(): void
     {
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('x');
         $writer->startTrack(new Track());
         $writer->endTrack();
@@ -126,7 +123,7 @@ final class GPXStreamWriterTest extends TestCase
 
     public function testRejectsEndingWithUnclosedElements(): void
     {
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('x');
         $writer->startTrack(new Track());
         $writer->startSegment();
@@ -137,25 +134,25 @@ final class GPXStreamWriterTest extends TestCase
 
     public function testRejectsUnknownStreamEvent(): void
     {
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('x');
 
         $this->expectException(GeoDataException::class);
-        $writer->newStream()->apply(new StreamEvent('bogus', null));
+        $writer->apply(['event' => 'bogus', 'value' => null]);
     }
 
     public function testRejectsWrongStreamEventValueType(): void
     {
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('x');
 
         $this->expectException(GeoDataException::class);
-        $writer->newStream()->apply(new StreamEvent(StreamEvent::WAYPOINT, new Track()));
+        $writer->apply(['event' => GPXReader::WAYPOINT, 'value' => new Track()]);
     }
 
     public function testRejectsSecondDocumentUntilEnded(): void
     {
-        $writer = new Writer();
+        $writer = new GPXWriter();
         $writer->startString('x');
 
         $this->expectException(\LogicException::class);
@@ -165,16 +162,16 @@ final class GPXStreamWriterTest extends TestCase
     public function testRejectsOperationsWithoutOpenDocument(): void
     {
         $this->expectException(\LogicException::class);
-        (new Writer())->writeWaypoint($this->waypoint(1.0, 2.0, 'x'));
+        (new GPXWriter())->writeWaypoint($this->waypoint(1.0, 2.0, 'x'));
     }
 
-    public function testNewStreamRequiresOpenDocument(): void
+    public function testRejectsApplyWithoutOpenDocument(): void
     {
         $this->expectException(\LogicException::class);
-        (new Writer())->newStream();
+        (new GPXWriter())->apply(['event' => GPXReader::WAYPOINT, 'value' => $this->waypoint(1.0, 2.0, 'x')]);
     }
 
-    private function writeIncrementally(Writer $writer, Document $document): void
+    private function writeIncrementally(GPXWriter $writer, Document $document): void
     {
         $metadata = $document->getMetadata();
         if ($metadata !== null) {

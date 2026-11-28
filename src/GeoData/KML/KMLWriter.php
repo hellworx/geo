@@ -2,6 +2,8 @@
 
 namespace GeoData\KML;
 
+use GeoData\Exception\InvalidArgumentException;
+use GeoData\Exception\RuntimeException;
 use GeoData\Model\Data\Data;
 use GeoData\Model\Data\ExtendedData;
 use GeoData\Model\Data\GxSimpleArrayData;
@@ -88,12 +90,12 @@ use GeoData\WriterInterface;
  * written from its extension bags without injected indentation, so mixed
  * content stays byte-for-byte meaningful.
  */
-final class Writer implements WriterInterface
+final class KMLWriter implements WriterInterface
 {
-    public const NS_KML = Reader::NS_KML;
-    public const NS_GX = Reader::NS_GX;
-    public const NS_ATOM = Reader::NS_ATOM;
-    public const NS_XAL = Reader::NS_XAL;
+    public const NS_KML = KMLReader::NS_KML;
+    public const NS_GX = KMLReader::NS_GX;
+    public const NS_ATOM = KMLReader::NS_ATOM;
+    public const NS_XAL = KMLReader::NS_XAL;
 
     private ?\XMLWriter $writer = null;
     private ?XmlTreeWriter $tree = null;
@@ -119,7 +121,7 @@ final class Writer implements WriterInterface
     {
         $writer = new \XMLWriter();
         if (!$writer->openMemory()) {
-            throw new \RuntimeException('Unable to open the KML memory writer.');
+            throw new RuntimeException('Unable to open the KML memory writer.');
         }
         $this->writer = $writer;
         $this->memory = true;
@@ -129,11 +131,11 @@ final class Writer implements WriterInterface
     private function openFile(Document $document, string $path): void
     {
         if (is_dir($path)) {
-            throw new \InvalidArgumentException(sprintf('Cannot write KML to the directory "%s".', $path));
+            throw new InvalidArgumentException(sprintf('Cannot write KML to the directory "%s".', $path));
         }
         $writer = new \XMLWriter();
         if (!@$writer->openURI($path)) {
-            throw new \RuntimeException(sprintf('Unable to open KML file "%s" for writing.', $path));
+            throw new RuntimeException(sprintf('Unable to open KML file "%s" for writing.', $path));
         }
         $this->writer = $writer;
         $this->memory = false;
@@ -144,7 +146,7 @@ final class Writer implements WriterInterface
     {
         $root = $document->getKml();
         if ($root === null) {
-            throw new \InvalidArgumentException('A KML document requires a KmlRoot; build one before writing.');
+            throw new InvalidArgumentException('A KML document requires a KmlRoot; build one before writing.');
         }
 
         $this->tree = new XmlTreeWriter([
@@ -190,7 +192,7 @@ final class Writer implements WriterInterface
     {
         $root = $document->getKml();
         if ($root === null) {
-            throw new \InvalidArgumentException('A KML document requires a KmlRoot; build one before writing.');
+            throw new InvalidArgumentException('A KML document requires a KmlRoot; build one before writing.');
         }
 
         if ($root->getNetworkLinkControl() !== null) {
@@ -250,7 +252,7 @@ final class Writer implements WriterInterface
             return;
         }
 
-        throw new \InvalidArgumentException(sprintf('Unsupported KML feature class "%s".', get_class($feature)));
+        throw new InvalidArgumentException(sprintf('Unsupported KML feature class "%s".', get_class($feature)));
     }
 
     private function writeContainer(string $element, AbstractContainer $container): void
@@ -477,7 +479,7 @@ final class Writer implements WriterInterface
             return;
         }
 
-        throw new \InvalidArgumentException(sprintf('Unsupported KML geometry class "%s".', get_class($geometry)));
+        throw new InvalidArgumentException(sprintf('Unsupported KML geometry class "%s".', get_class($geometry)));
     }
 
     private function writePoint(Point $point): void
@@ -833,7 +835,7 @@ final class Writer implements WriterInterface
             return;
         }
 
-        throw new \InvalidArgumentException(sprintf('Unsupported KML style selector "%s".', get_class($selector)));
+        throw new InvalidArgumentException(sprintf('Unsupported KML style selector "%s".', get_class($selector)));
     }
 
     private function writeStyle(Style $style): void
@@ -962,7 +964,7 @@ final class Writer implements WriterInterface
             return;
         }
 
-        throw new \InvalidArgumentException(sprintf('Unsupported KML style operand "%s".', get_class($operand)));
+        throw new InvalidArgumentException(sprintf('Unsupported KML style operand "%s".', get_class($operand)));
     }
 
     private function writeColorMode(StyleOperand $operand): void
@@ -1169,7 +1171,7 @@ final class Writer implements WriterInterface
             return;
         }
 
-        throw new \InvalidArgumentException(sprintf('Unsupported KML update object "%s".', get_class($object)));
+        throw new InvalidArgumentException(sprintf('Unsupported KML update object "%s".', get_class($object)));
     }
 
     private function writeTour(Tour $tour): void
@@ -1263,7 +1265,7 @@ final class Writer implements WriterInterface
     private function writeMixedElement(string $element, XmlElement $content): void
     {
         if ($content->getLocalName() !== $element) {
-            throw new \InvalidArgumentException(sprintf('KML %s content must be a %s element.', $element, $element));
+            throw new InvalidArgumentException(sprintf('KML %s content must be a %s element.', $element, $element));
         }
 
         $writer = $this->requireWriter();
@@ -1334,7 +1336,7 @@ final class Writer implements WriterInterface
     private function number(float $value): string
     {
         if (!is_finite($value)) {
-            throw new \InvalidArgumentException('KML numeric values must be finite.');
+            throw new InvalidArgumentException('KML numeric values must be finite.');
         }
         if ($value === 0.0) {
             return '0';
@@ -1362,17 +1364,17 @@ final class Writer implements WriterInterface
     private function assertValidString(string $value, string $field): void
     {
         if (preg_match('//u', $value) !== 1) {
-            throw new \InvalidArgumentException(sprintf('KML %s must be valid UTF-8.', $field));
+            throw new InvalidArgumentException(sprintf('KML %s must be valid UTF-8.', $field));
         }
         if (preg_match('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', $value) === 1) {
-            throw new \InvalidArgumentException(sprintf('KML %s contains invalid XML characters.', $field));
+            throw new InvalidArgumentException(sprintf('KML %s contains invalid XML characters.', $field));
         }
     }
 
     private function requireWriter(): \XMLWriter
     {
         if ($this->writer === null) {
-            throw new \RuntimeException('The KML writer is not open.');
+            throw new RuntimeException('The KML writer is not open.');
         }
 
         return $this->writer;
@@ -1381,7 +1383,7 @@ final class Writer implements WriterInterface
     private function requireTree(): XmlTreeWriter
     {
         if ($this->tree === null) {
-            throw new \RuntimeException('The KML writer is not open.');
+            throw new RuntimeException('The KML writer is not open.');
         }
 
         return $this->tree;

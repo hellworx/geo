@@ -54,14 +54,12 @@ Anything not modelled is kept as generic XML instead of being dropped:
   written back with the `gx` prefix.
 - Partial dates (`yyyy`, `yyyy-mm`, `yyyy-mm-dd`) are preserved verbatim by
   `Presentation\KmlTime`; only complete timestamps expose `DateTimeImmutable`.
-- `gx:Track` maps to GPS with `GxTrack::toTrack()` / `fromTrack()`: full
-  timestamps become point times; partial dates, angles and
-  `gx:SimpleArrayData` stay as `gx` extensions on the matching point.
-  `fromTrack()` requires a timestamp on every point.
-- `KML\Converter` maps whole documents to/from GPS for the examples. It is
-  intentionally lossy; styles, views, regions, overlays, folders, tours and
-  ExtendedData have no GPX/GeoJSON counterpart. GPS track segments are converted
-  one by one, so gaps stay gaps.
+- `gx:Track` keeps `when`, `gx:coord`, `gx:angles` and schema arrays as parallel
+  lists, exposed by `getWhens()`, `getCoords()`, `getAngles()` and
+  `getExtendedData()`.
+- There is no KML-to-GPS conversion in the library. KML data stays in the KML
+  tree; styles, views, regions, overlays, folders, tours and ExtendedData have
+  no GPS/GeoJSON counterpart, so any mapping belongs to the application.
 
 ## KMZ
 
@@ -82,7 +80,7 @@ it. External HTTP(S) links stay external. This lazy behaviour applies to
 temporary backing file cannot outlive the call, subject to the configured size
 caps.
 
-`KMZ\Writer` stores the KML as `doc.kml` plus explicitly supplied resources in
+`KMZWriter` stores the KML as `doc.kml` plus explicitly supplied resources in
 deterministic name order. The main entry name must end in `.kml`. Resource keys
 must match the hrefs used by the KML; links are never rewritten implicitly. A
 document read from KMZ copies its original resources when none are supplied.

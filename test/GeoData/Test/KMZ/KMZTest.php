@@ -4,9 +4,9 @@ namespace Tests\GeoData\KMZ;
 
 use GeoData\Exception\GeoDataException;
 use GeoData\Exception\ParseException;
-use GeoData\KML\Reader as KmlReader;
-use GeoData\KMZ\Reader;
-use GeoData\KMZ\Writer;
+use GeoData\KML\KMLReader;
+use GeoData\KMZ\KMZReader;
+use GeoData\KMZ\KMZWriter;
 use PHPUnit\Framework\TestCase;
 
 final class KMZTest extends TestCase
@@ -26,14 +26,14 @@ final class KMZTest extends TestCase
 
     public function testRoundTripsDocumentAndResources(): void
     {
-        $document = (new KmlReader())->readString($this->kmlDocument());
+        $document = (new KMLReader())->readString($this->kmlDocument());
         $path = $this->tempFile('archive.kmz');
         $png = "\x89PNG\r\n\x1a\nbinary";
 
-        (new Writer())->writeFile($document, $path, ['images/ground.png' => $png]);
+        (new KMZWriter())->writeFile($document, $path, ['images/ground.png' => $png]);
         $this->assertFileExists($path);
 
-        $read = (new Reader())->readFile($path);
+        $read = (new KMZReader())->readFile($path);
         $root = $read->getKml();
         $this->assertNotNull($root);
         $resources = $root->getResources();
@@ -47,9 +47,9 @@ final class KMZTest extends TestCase
         $this->assertNull($resources->resolve('missing.png'));
 
         // Copying a read KMZ without explicit resources keeps its entries.
-        $copy = (new Writer())->writeString($read);
+        $copy = (new KMZWriter())->writeString($read);
         $this->assertNotSame('', $copy);
-        $reopened = (new Reader())->readString($copy);
+        $reopened = (new KMZReader())->readString($copy);
         $this->assertSame($png, $reopened->getKml()?->getResources()?->read('images/ground.png'));
         $resources->close();
         $reopened->getKml()?->getResources()?->close();
@@ -57,16 +57,16 @@ final class KMZTest extends TestCase
 
     public function testResolvesRelativeToNestedMainEntry(): void
     {
-        $document = (new KmlReader())->readString($this->kmlDocument());
+        $document = (new KMLReader())->readString($this->kmlDocument());
         $path = $this->tempFile('nested.kmz');
-        (new Writer())->writeFile(
+        (new KMZWriter())->writeFile(
             $document,
             $path,
             ['folder/images/a.png' => 'a', 'other.png' => 'b'],
             'folder/doc.kml'
         );
 
-        $read = (new Reader())->readFile($path);
+        $read = (new KMZReader())->readFile($path);
         $resources = $read->getKml()?->getResources();
         $this->assertNotNull($resources);
         $this->assertSame('folder/doc.kml', $resources->getMainEntry());
@@ -87,7 +87,7 @@ final class KMZTest extends TestCase
         $zip->addFromString('a.kml', '<kml xmlns="' . self::KML . '"><Document><name>A</name></Document></kml>');
         $zip->close();
 
-        $document = (new Reader())->readFile($path);
+        $document = (new KMZReader())->readFile($path);
         $this->assertSame('A', $document->getKml()?->getFeatures()[0]->getName());
 
         $nested = $this->tempFile('nested-only.kmz');
@@ -96,7 +96,7 @@ final class KMZTest extends TestCase
         $zip->addFromString('dir/only.kml', '<kml xmlns="' . self::KML . '"><Placemark><name>N</name></Placemark></kml>');
         $zip->close();
 
-        $document = (new Reader())->readFile($nested);
+        $document = (new KMZReader())->readFile($nested);
         $this->assertSame('dir/only.kml', $document->getKml()?->getResources()?->getMainEntry());
     }
 
@@ -106,7 +106,7 @@ final class KMZTest extends TestCase
         file_put_contents($path, 'this is not a zip archive');
 
         $this->expectException(ParseException::class);
-        (new Reader())->readFile($path);
+        (new KMZReader())->readFile($path);
     }
 
     public function testRejectsArchiveWithoutKml(): void
@@ -118,7 +118,7 @@ final class KMZTest extends TestCase
         $zip->close();
 
         $this->expectException(ParseException::class);
-        (new Reader())->readFile($path);
+        (new KMZReader())->readFile($path);
     }
 
     public function testRejectsTraversalEntry(): void
@@ -131,13 +131,13 @@ final class KMZTest extends TestCase
         $zip->close();
 
         $this->expectException(ParseException::class);
-        (new Reader())->readFile($path);
+        (new KMZReader())->readFile($path);
     }
 
     public function testRejectsDuplicateEntries(): void
     {
         $this->expectException(ParseException::class);
-        (new Reader())->readFile(__DIR__ . '/data/duplicate.kmz');
+        (new KMZReader())->readFile(__DIR__ . '/data/duplicate.kmz');
     }
 
     public function testRejectsTooManyEntries(): void
@@ -150,19 +150,19 @@ final class KMZTest extends TestCase
         $zip->close();
 
         $this->expectException(ParseException::class);
-        (new Reader(134217728, 536870912, 1))->readFile($path);
+        (new KMZReader(134217728, 536870912, 1))->readFile($path);
     }
 
     public function testRejectsOversizedEntry(): void
     {
         $path = $this->tempFile('big.kmz');
-        (new Writer())->writeFile(
-            (new KmlReader())->readString('<kml xmlns="' . self::KML . '"><Placemark/></kml>'),
+        (new KMZWriter())->writeFile(
+            (new KMLReader())->readString('<kml xmlns="' . self::KML . '"><Placemark/></kml>'),
             $path
         );
 
         $this->expectException(ParseException::class);
-        (new Reader(10))->readFile($path);
+        (new KMZReader(10))->readFile($path);
     }
 
     public function testRejectsEncryptedEntry(): void
@@ -183,16 +183,16 @@ final class KMZTest extends TestCase
         $zip->close();
 
         $this->expectException(ParseException::class);
-        (new Reader())->readFile($path);
+        (new KMZReader())->readFile($path);
     }
 
     public function testWriterRejectsUnsafeNames(): void
     {
-        $document = (new KmlReader())->readString('<kml xmlns="' . self::KML . '"/>');
+        $document = (new KMLReader())->readString('<kml xmlns="' . self::KML . '"/>');
         $path = $this->tempFile('unsafe.kmz');
 
         $this->expectException(\InvalidArgumentException::class);
-        (new Writer())->writeFile($document, $path, ['../evil.png' => 'x']);
+        (new KMZWriter())->writeFile($document, $path, ['../evil.png' => 'x']);
     }
 
     public function testRejectsTotalSizeOverLimit(): void
@@ -205,7 +205,7 @@ final class KMZTest extends TestCase
         $zip->close();
 
         $this->expectException(ParseException::class);
-        (new Reader(134217728, 64))->readFile($path);
+        (new KMZReader(134217728, 64))->readFile($path);
     }
 
     public function testRejectsSuspiciousCompressionRatio(): void
@@ -218,16 +218,16 @@ final class KMZTest extends TestCase
         $zip->close();
 
         $this->expectException(ParseException::class);
-        (new Reader(134217728, 536870912, 4096, 10))->readFile($path);
+        (new KMZReader(134217728, 536870912, 4096, 10))->readFile($path);
     }
 
     public function testWriterRejectsMainEntryWithoutKmlExtension(): void
     {
-        $document = (new KmlReader())->readString('<kml xmlns="' . self::KML . '"/>');
+        $document = (new KMLReader())->readString('<kml xmlns="' . self::KML . '"/>');
         $path = $this->tempFile('wrong-main.kmz');
 
         $this->expectException(\InvalidArgumentException::class);
-        (new Writer())->writeFile($document, $path, [], 'main.txt');
+        (new KMZWriter())->writeFile($document, $path, [], 'main.txt');
     }
 
     public function testResolvesPercentEncodedHref(): void
@@ -247,12 +247,12 @@ final class KMZTest extends TestCase
     public function testResourceRepositoryRejectsMissingAndOversizedReads(): void
     {
         $path = $this->tempFile('repo.kmz');
-        (new Writer())->writeFile(
-            (new KmlReader())->readString('<kml xmlns="' . self::KML . '"/>'),
+        (new KMZWriter())->writeFile(
+            (new KMLReader())->readString('<kml xmlns="' . self::KML . '"/>'),
             $path,
             ['a.txt' => 'x']
         );
-        $repository = (new Reader())->readFile($path)->getKml()?->getResources();
+        $repository = (new KMZReader())->readFile($path)->getKml()?->getResources();
         $this->assertNotNull($repository);
         $this->assertSame('x', $repository->read('a.txt'));
 

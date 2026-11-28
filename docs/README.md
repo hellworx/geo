@@ -14,16 +14,16 @@ additionally needs `ext-zip`.
 ## Five minute example
 
 ```php
-use GeoData\GPX\Reader;
-use GeoData\GPX\Writer;
+use GeoData\GPX\GPXReader;
+use GeoData\GPX\GPXWriter;
 
-$document = (new Reader())->readFile('ride.gpx');
+$document = (new GPXReader())->readFile('ride.gpx');
 
 foreach ($document->getTracks() as $track) {
     printf("%s: %d segments\n", (string) $track->getName(), count($track->getSegments()));
 }
 
-(new Writer())->writeFile($document, 'ride-copy.gpx');
+(new GPXWriter())->writeFile($document, 'ride-copy.gpx');
 ```
 
 ## Guides
@@ -31,7 +31,7 @@ foreach ($document->getTracks() as $track) {
 | Guide | Contents |
 |---|---|
 | [Model](Model.md) | `Document`, features, geometry, GPS objects, metadata, extension storage |
-| [API](API.md) | readers, writers, GPX streaming, KMZ resources, conversion, algorithms, errors |
+| [API](API.md) | readers, writers, GPX streaming, KMZ resources, algorithms, errors |
 | [GPX 1.1](GPX.md) | GPX mapping, extension preservation, validation |
 | [GeoJSON](GeoJSON.md) | RFC 7946 mapping, foreign members, validation |
 | [KML and KMZ](KML.md) | KML 2.2/2.3 and gx model, preservation rules, archive security |
@@ -55,7 +55,8 @@ php examples/coordinates.php
 
 ## Limitations
 
-- Cross-format conversion is explicit and lossy: see `KML\Converter`.
+- There is no cross-format conversion; data stays in the model of the
+  format it was read with.
 - Only GPX streams in both directions; GeoJSON streams on write, KML reads and
   writes whole documents.
 - Altitudes are not transformed between ellipsoidal and geoid datums.

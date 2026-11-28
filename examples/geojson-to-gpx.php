@@ -1,7 +1,7 @@
 <?php
 
-use GeoData\GeoJSON\Reader;
-use GeoData\GPX\Writer;
+use GeoData\GeoJSON\GeoJSONReader;
+use GeoData\GPX\GPXWriter;
 use GeoData\Model\Document;
 use GeoData\Model\Geometry\Geometry;
 use GeoData\Model\Geometry\GeometryCollection;
@@ -21,7 +21,7 @@ if ($argc < 3) {
     exit(1);
 }
 
-$source = (new Reader())->readFile($argv[1]);
+$source = (new GeoJSONReader())->readFile($argv[1]);
 $gpx = new Document();
 $gpx->setCreator('hellworx/geodata');
 
@@ -62,7 +62,7 @@ if ($source->getGeometry() !== null) {
     addGeometry($gpx, $source->getGeometry(), null);
 }
 
-(new Writer())->writeFile($gpx, $argv[2]);
+(new GPXWriter())->writeFile($gpx, $argv[2]);
 fwrite(STDOUT, sprintf(
     "Wrote %d waypoints and %d tracks to %s\n",
     count($gpx->getWaypoints()),

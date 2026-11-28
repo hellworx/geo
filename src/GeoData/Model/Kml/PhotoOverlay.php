@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Kml\Geometry\Point;
 use GeoData\Model\Presentation\ImagePyramid;
 use GeoData\Model\Presentation\ResourceLink;
@@ -35,10 +36,10 @@ final class PhotoOverlay extends AbstractFeature
     ) {
         parent::__construct($id, $targetId);
         if ($rotation !== null && !is_finite($rotation)) {
-            throw new \InvalidArgumentException('KML PhotoOverlay rotation must be finite.');
+            throw new InvalidArgumentException('KML PhotoOverlay rotation must be finite.');
         }
         if ($shape !== null && !in_array($shape, [self::SHAPE_RECTANGLE, self::SHAPE_CYLINDER, self::SHAPE_SPHERE], true)) {
-            throw new \InvalidArgumentException('Invalid KML PhotoOverlay shape.');
+            throw new InvalidArgumentException('Invalid KML PhotoOverlay shape.');
         }
 
         $this->rotation = $rotation;

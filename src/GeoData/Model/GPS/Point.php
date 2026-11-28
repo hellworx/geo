@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\GPS;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 use GeoData\Model\Geometry\Position;
 use GeoData\Model\Link;
@@ -78,7 +79,7 @@ abstract class Point
     public function setMagneticVariation(?float $value): void
     {
         if ($value !== null && (!is_finite($value) || $value < 0.0 || $value >= 360.0)) {
-            throw new \InvalidArgumentException('Magnetic variation must be in the range [0, 360).');
+            throw new InvalidArgumentException('Magnetic variation must be in the range [0, 360).');
         }
         $this->magneticVariation = $value;
     }
@@ -174,7 +175,7 @@ abstract class Point
     public function setFix(?string $fix): void
     {
         if ($fix !== null && !in_array($fix, ['none', '2d', '3d', 'dgps', 'pps'], true)) {
-            throw new \InvalidArgumentException('GPX fix must be none, 2d, 3d, dgps or pps.');
+            throw new InvalidArgumentException('GPX fix must be none, 2d, 3d, dgps or pps.');
         }
         $this->fix = $fix;
     }
@@ -187,7 +188,7 @@ abstract class Point
     public function setSatellites(?int $satellites): void
     {
         if ($satellites !== null && $satellites < 0) {
-            throw new \InvalidArgumentException('Satellite count must not be negative.');
+            throw new InvalidArgumentException('Satellite count must not be negative.');
         }
         $this->satellites = $satellites;
     }
@@ -240,7 +241,7 @@ abstract class Point
     public function setDgpsStationId(?int $value): void
     {
         if ($value !== null && ($value < 0 || $value > 1023)) {
-            throw new \InvalidArgumentException('DGPS station id must be between 0 and 1023.');
+            throw new InvalidArgumentException('DGPS station id must be between 0 and 1023.');
         }
         $this->dgpsStationId = $value;
     }
@@ -253,7 +254,7 @@ abstract class Point
     private function finiteOrNull(?float $value, string $field): ?float
     {
         if ($value !== null && !is_finite($value)) {
-            throw new \InvalidArgumentException($field . ' must be finite.');
+            throw new InvalidArgumentException($field . ' must be finite.');
         }
         return $value;
     }

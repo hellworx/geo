@@ -91,7 +91,7 @@ use GeoData\ReaderInterface;
  * object. Any other child markup is kept in an extension bag so no element is
  * silently dropped. DTDs are rejected and schema locations are never fetched.
  */
-final class Reader implements ReaderInterface
+final class KMLReader implements ReaderInterface
 {
     public const NS_KML = 'http://www.opengis.net/kml/2.2';
     public const NS_GX = 'http://www.google.com/kml/ext/2.2';

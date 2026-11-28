@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Data;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML SimpleData: one schema field value.
  */
@@ -13,7 +15,7 @@ final class SimpleData
     public function __construct(string $name, string $value)
     {
         if (trim($name) === '') {
-            throw new \InvalidArgumentException('A KML SimpleData element requires a name.');
+            throw new InvalidArgumentException('A KML SimpleData element requires a name.');
         }
 
         $this->name = $name;

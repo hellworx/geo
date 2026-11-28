@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML LineStyle, including the gx outer color/width and physical width
  * extensions.
@@ -28,11 +30,11 @@ final class LineStyle extends StyleOperand
         ?bool $labelVisibility = null
     ) {
         if ($colorMode !== null && !KmlValues::isColorMode($colorMode)) {
-            throw new \InvalidArgumentException('Invalid KML LineStyle colorMode.');
+            throw new InvalidArgumentException('Invalid KML LineStyle colorMode.');
         }
         foreach (['width' => $width, 'outerWidth' => $outerWidth, 'physicalWidth' => $physicalWidth] as $name => $value) {
             if ($value !== null && (!is_finite($value) || $value < 0.0)) {
-                throw new \InvalidArgumentException(sprintf('KML LineStyle %s must not be negative.', $name));
+                throw new InvalidArgumentException(sprintf('KML LineStyle %s must not be negative.', $name));
             }
         }
 

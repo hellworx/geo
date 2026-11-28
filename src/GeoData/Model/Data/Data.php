@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Data;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 
 /**
@@ -17,7 +18,7 @@ final class Data
     public function __construct(string $name, ?string $value = null, ?string $displayName = null, ?ExtensionBag $unknown = null)
     {
         if (trim($name) === '') {
-            throw new \InvalidArgumentException('A KML Data element requires a name.');
+            throw new InvalidArgumentException('A KML Data element requires a name.');
         }
 
         $this->name = $name;

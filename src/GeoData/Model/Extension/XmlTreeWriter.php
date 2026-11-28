@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Extension;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * Writes preserved XML subtrees with XMLWriter, allocating prefixes for
  * namespaces that are not already known and declaring them only when needed.
@@ -242,10 +244,10 @@ final class XmlTreeWriter
     private function assertValidString(string $value, string $field): void
     {
         if (preg_match('//u', $value) !== 1) {
-            throw new \InvalidArgumentException(sprintf('%s must be valid UTF-8.', $field));
+            throw new InvalidArgumentException(sprintf('%s must be valid UTF-8.', $field));
         }
         if (preg_match('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', $value) === 1) {
-            throw new \InvalidArgumentException(sprintf('%s contains invalid XML characters.', $field));
+            throw new InvalidArgumentException(sprintf('%s contains invalid XML characters.', $field));
         }
     }
 }

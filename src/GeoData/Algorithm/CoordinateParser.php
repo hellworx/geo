@@ -2,6 +2,7 @@
 
 namespace GeoData\Algorithm;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Geometry\Position;
 
 /**
@@ -25,14 +26,14 @@ final class CoordinateParser
         $pattern = '/^\s*' . self::COMPONENT . '\s*[,;]?\s+' . self::COMPONENT . '\s*$/ui';
 
         if (preg_match($pattern, $value, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
-            throw new \InvalidArgumentException(sprintf('Unable to parse coordinate "%s".', $value));
+            throw new InvalidArgumentException(sprintf('Unable to parse coordinate "%s".', $value));
         }
 
         $first = self::component($matches, 0, $value);
         $second = self::component($matches, 1, $value);
 
         if ($first['axis'] !== null && $second['axis'] !== null && $first['axis'] === $second['axis']) {
-            throw new \InvalidArgumentException('A coordinate pair needs one latitude and one longitude.');
+            throw new InvalidArgumentException('A coordinate pair needs one latitude and one longitude.');
         }
 
         if ($first['axis'] === 'lon' || $second['axis'] === 'lat') {
@@ -56,7 +57,7 @@ final class CoordinateParser
         $leading = strtoupper((string) ($matches[1 + $offset] ?? ''));
         $trailing = strtoupper((string) ($matches[5 + $offset] ?? ''));
         if ($leading !== '' && $trailing !== '' && ($leading !== $trailing)) {
-            throw new \InvalidArgumentException(
+            throw new InvalidArgumentException(
                 sprintf('Conflicting hemisphere suffixes in coordinate "%s".', $original)
             );
         }
@@ -68,7 +69,7 @@ final class CoordinateParser
         $seconds = (float) ($matches[4 + $offset] ?? '0');
 
         if ($minutes < 0 || $minutes >= 60 || $seconds < 0 || $seconds >= 60) {
-            throw new \InvalidArgumentException(sprintf('Invalid minutes or seconds in coordinate "%s".', $original));
+            throw new InvalidArgumentException(sprintf('Invalid minutes or seconds in coordinate "%s".', $original));
         }
 
         // Preserve the sign of negative zero (-0°), which a float comparison
@@ -88,16 +89,16 @@ final class CoordinateParser
             // A negative sign and S/W agree; only N/E can contradict a sign.
             $negative = true;
         } elseif ($negativeSign && ($hemisphere === 'N' || $hemisphere === 'E')) {
-            throw new \InvalidArgumentException('Coordinate cannot mix a negative value with an N/E hemisphere.');
+            throw new InvalidArgumentException('Coordinate cannot mix a negative value with an N/E hemisphere.');
         }
 
         $value = $negative ? -$value : $value;
 
         if ($axis === 'lat' && ($value < -90 || $value > 90)) {
-            throw new \InvalidArgumentException('Latitude must be between -90 and 90 degrees.');
+            throw new InvalidArgumentException('Latitude must be between -90 and 90 degrees.');
         }
         if ($axis === 'lon' && ($value < -180 || $value > 180)) {
-            throw new \InvalidArgumentException('Longitude must be between -180 and 180 degrees.');
+            throw new InvalidArgumentException('Longitude must be between -180 and 180 degrees.');
         }
 
         return ['value' => $value, 'axis' => $axis];

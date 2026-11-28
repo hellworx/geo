@@ -25,7 +25,7 @@ use GeoData\ReaderInterface;
  * The whole JSON document is decoded; use the GPX streaming API for
  * constant-memory processing of large files.
  */
-final class Reader implements ReaderInterface
+final class GeoJSONReader implements ReaderInterface
 {
     private const GEOMETRY_TYPES = [
         'Point',

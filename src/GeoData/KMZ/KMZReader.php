@@ -2,8 +2,9 @@
 
 namespace GeoData\KMZ;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Exception\ParseException;
-use GeoData\KML\Reader as KmlReader;
+use GeoData\KML\KMLReader;
 use GeoData\Model\Data\ResourceRepository;
 use GeoData\Model\Document;
 use GeoData\ReaderInterface;
@@ -17,7 +18,7 @@ use GeoData\ReaderInterface;
  * root `doc.kml` first, then the first root-level KML file in lexical order,
  * then the first nested KML file in lexical order.
  */
-final class Reader implements ReaderInterface
+final class KMZReader implements ReaderInterface
 {
     public const DEFAULT_MAX_ENTRY_BYTES = 134217728;
     public const DEFAULT_MAX_TOTAL_BYTES = 536870912;
@@ -42,7 +43,7 @@ final class Reader implements ReaderInterface
             'maxCompressionRatio' => $maxCompressionRatio,
         ] as $name => $value) {
             if ($value < 1) {
-                throw new \InvalidArgumentException(sprintf('KMZ %s must be positive.', $name));
+                throw new InvalidArgumentException(sprintf('KMZ %s must be positive.', $name));
             }
         }
 
@@ -72,7 +73,7 @@ final class Reader implements ReaderInterface
             $kml = $this->readEntry($archive, $mainEntry, $entries[$mainEntry]);
 
             try {
-                $document = (new KmlReader())->readString($kml);
+                $document = (new KMLReader())->readString($kml);
             } catch (ParseException $exception) {
                 throw new ParseException(
                     sprintf('Invalid KML in KMZ entry "%s": %s', $mainEntry, $exception->getMessage()),

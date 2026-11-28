@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Data;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * gx:SimpleArrayField: a schema field whose value is a list, such as a sensor
  * reading per gx:Track point.
@@ -15,7 +17,7 @@ final class GxSimpleArrayField
     public function __construct(string $name, ?string $type = null, ?string $displayName = null)
     {
         if (trim($name) === '') {
-            throw new \InvalidArgumentException('A gx:SimpleArrayField requires a name.');
+            throw new InvalidArgumentException('A gx:SimpleArrayField requires a name.');
         }
 
         $this->name = $name;

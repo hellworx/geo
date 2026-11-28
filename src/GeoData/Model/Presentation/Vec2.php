@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * A KML ScreenOverlay corner or size definition (Vec2Type).
  */
@@ -50,7 +52,7 @@ final class Vec2
     private static function assertUnits(string $axis, string $units): void
     {
         if (!in_array($units, [self::UNITS_FRACTION, self::UNITS_PIXELS, self::UNITS_INSET_PIXELS], true)) {
-            throw new \InvalidArgumentException(sprintf('Invalid KML %sUnits "%s".', $axis, $units));
+            throw new InvalidArgumentException(sprintf('Invalid KML %sUnits "%s".', $axis, $units));
         }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Data\ExtendedData;
 use GeoData\Model\Extension\ExtensionBag;
 use GeoData\Model\Extension\XmlElement;
@@ -103,7 +104,7 @@ abstract class AbstractFeature extends AbstractObject
     public function setSnippet(?string $snippet, ?int $maxLines = null): void
     {
         if ($maxLines !== null && $maxLines < 0) {
-            throw new \InvalidArgumentException('KML Snippet maxLines must not be negative.');
+            throw new InvalidArgumentException('KML Snippet maxLines must not be negative.');
         }
         $this->snippet = $snippet;
         $this->snippetMaxLines = $maxLines;

@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Presentation\Color;
 use GeoData\Model\Presentation\KmlValues;
 use GeoData\Model\Presentation\LatLonBox;
@@ -33,13 +34,13 @@ final class GroundOverlay extends AbstractFeature
     ) {
         parent::__construct($id, $targetId);
         if ($drawOrder !== null && $drawOrder < 0) {
-            throw new \InvalidArgumentException('KML GroundOverlay drawOrder must not be negative.');
+            throw new InvalidArgumentException('KML GroundOverlay drawOrder must not be negative.');
         }
         if ($altitude !== null && !is_finite($altitude)) {
-            throw new \InvalidArgumentException('KML GroundOverlay altitude must be finite.');
+            throw new InvalidArgumentException('KML GroundOverlay altitude must be finite.');
         }
         if ($altitudeMode !== null && !KmlValues::isAltitudeMode($altitudeMode)) {
-            throw new \InvalidArgumentException('Invalid KML GroundOverlay altitudeMode.');
+            throw new InvalidArgumentException('Invalid KML GroundOverlay altitudeMode.');
         }
 
         $this->color = $color;

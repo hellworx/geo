@@ -1,13 +1,12 @@
 <?php
 
-use GeoData\GPX\Reader;
-use GeoData\GPX\StreamEvent;
+use GeoData\GPX\GPXReader;
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
 
 $points = 0;
-foreach ((new Reader())->stream($argv[1]) as $event) {
-    if ($event->getName() === StreamEvent::TRACK_POINT) {
+foreach ((new GPXReader())->stream($argv[1]) as $event) {
+    if ($event['event'] === GPXReader::TRACK_POINT) {
         $points++;
     }
 }

@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML ListStyle: item type, background color, item icons and snippet lines.
  */
@@ -34,10 +36,10 @@ final class ListStyle extends StyleOperand
             [self::ITEM_CHECK, self::ITEM_RADIO_FOLDER, self::ITEM_CHECK_OFF_ONLY, self::ITEM_CHECK_HIDE_CHILDREN],
             true
         )) {
-            throw new \InvalidArgumentException('Invalid KML ListStyle listItemType.');
+            throw new InvalidArgumentException('Invalid KML ListStyle listItemType.');
         }
         if ($maxSnippetLines !== null && ($maxSnippetLines < 0 || $maxSnippetLines > 2)) {
-            throw new \InvalidArgumentException('KML ListStyle maxSnippetLines must be 0, 1 or 2.');
+            throw new InvalidArgumentException('KML ListStyle maxSnippetLines must be 0, 1 or 2.');
         }
 
         $this->listItemType = $listItemType;

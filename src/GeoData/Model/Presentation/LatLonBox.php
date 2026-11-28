@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * KML LatLonBox: a rotated geographic quad used by ground overlays.
  */
@@ -23,16 +25,16 @@ final class LatLonBox
         ?float $rotation = null
     ) {
         if (!is_finite($north) || !is_finite($south) || $north < -90.0 || $north > 90.0 || $south < -90.0 || $south > 90.0) {
-            throw new \InvalidArgumentException('KML LatLonBox latitudes must be finite and within -90 and 90.');
+            throw new InvalidArgumentException('KML LatLonBox latitudes must be finite and within -90 and 90.');
         }
         if (!is_finite($east) || !is_finite($west) || $east < -180.0 || $east > 180.0 || $west < -180.0 || $west > 180.0) {
-            throw new \InvalidArgumentException('KML LatLonBox longitudes must be finite and within -180 and 180.');
+            throw new InvalidArgumentException('KML LatLonBox longitudes must be finite and within -180 and 180.');
         }
         if ($north < $south) {
-            throw new \InvalidArgumentException('KML LatLonBox north must not be south of south.');
+            throw new InvalidArgumentException('KML LatLonBox north must not be south of south.');
         }
         if ($rotation !== null && !is_finite($rotation)) {
-            throw new \InvalidArgumentException('KML LatLonBox rotation must be finite.');
+            throw new InvalidArgumentException('KML LatLonBox rotation must be finite.');
         }
 
         $this->north = $north;

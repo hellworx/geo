@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * gx:TourControl: pause or resume playback.
  */
@@ -17,7 +19,7 @@ final class TourControl extends TourPrimitive
     {
         parent::__construct();
         if ($playMode !== self::PLAY_PAUSE) {
-            throw new \InvalidArgumentException('The only valid gx:TourControl playMode is "pause".');
+            throw new InvalidArgumentException('The only valid gx:TourControl playMode is "pause".');
         }
 
         $this->playMode = $playMode;

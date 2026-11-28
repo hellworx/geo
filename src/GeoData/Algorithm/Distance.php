@@ -3,6 +3,7 @@
 namespace GeoData\Algorithm;
 
 use GeoData\Exception\ConvergenceException;
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Geometry\LineString;
 use GeoData\Model\Geometry\Position;
 use GeoData\Model\GPS\Route;
@@ -134,7 +135,7 @@ final class Distance
         return match ($method) {
             'haversine' => self::haversine($a, $b),
             'vincenty' => self::vincenty($a, $b),
-            default => throw new \InvalidArgumentException(sprintf('Unknown distance method "%s".', $method)),
+            default => throw new InvalidArgumentException(sprintf('Unknown distance method "%s".', $method)),
         };
     }
 }

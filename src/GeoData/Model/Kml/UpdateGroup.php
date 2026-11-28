@@ -2,6 +2,7 @@
 
 namespace GeoData\Model\Kml;
 
+use GeoData\Exception\InvalidArgumentException;
 use GeoData\Model\Extension\ExtensionBag;
 
 /**
@@ -24,7 +25,7 @@ final class UpdateGroup
     public function __construct(string $kind, array $objects = [], ?ExtensionBag $unknown = null)
     {
         if (!in_array($kind, [self::KIND_CHANGE, self::KIND_CREATE, self::KIND_DELETE], true)) {
-            throw new \InvalidArgumentException('Invalid KML Update group.');
+            throw new InvalidArgumentException('Invalid KML Update group.');
         }
 
         $this->kind = $kind;

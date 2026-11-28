@@ -122,10 +122,9 @@ KML class map and preservation rules are in [KML.md](KML.md).
 
 KML keeps its own geometry and point classes (`Kml\Geometry\Point`,
 `Kml\Geometry\LineString`, …) because KML adds `extrude`, `tessellate` and
-`altitudeMode`. They share `Model\Geometry\Position`, so conversions are
-explicit: `KML\Converter` for whole documents, `GxTrack::toTrack()` for one
-track. KML and GPS data can coexist in the same document; each writer only
-reads its own part.
+`altitudeMode`. They share `Model\Geometry\Position`. The library does not
+convert between the two trees; any mapping belongs to the application. KML and
+GPS data can coexist in the same document; each writer only reads its own part.
 
 ## Conventions
 
@@ -134,4 +133,4 @@ reads its own part.
 - Writers validate strings for XML 1.0 characters and numbers for finiteness,
   so invalid values fail at write time rather than producing unreadable output.
 - Model setters validate ranges and reject invalid enum-like values with
-  `InvalidArgumentException`.
+  `Exception\InvalidArgumentException`.

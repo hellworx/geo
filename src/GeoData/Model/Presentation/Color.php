@@ -2,6 +2,8 @@
 
 namespace GeoData\Model\Presentation;
 
+use GeoData\Exception\InvalidArgumentException;
+
 /**
  * A KML color value. KML orders the bytes as aabbggrr, which is the reverse of
  * the usual web rrggbb order; the original string is preserved verbatim so a
@@ -15,7 +17,7 @@ final class Color
     {
         $trimmed = trim($value);
         if (preg_match('/^(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})$/', $trimmed) !== 1) {
-            throw new \InvalidArgumentException('KML colors must be aabbggrr or rrggbb hexadecimal triplets.');
+            throw new InvalidArgumentException('KML colors must be aabbggrr or rrggbb hexadecimal triplets.');
         }
 
         $this->value = $trimmed;
@@ -61,7 +63,7 @@ final class Color
     {
         foreach (['red' => $red, 'green' => $green, 'blue' => $blue, 'alpha' => $alpha] as $name => $channel) {
             if ($channel < 0 || $channel > 255) {
-                throw new \InvalidArgumentException(sprintf('KML color channel "%s" must be between 0 and 255.', $name));
+                throw new InvalidArgumentException(sprintf('KML color channel "%s" must be between 0 and 255.', $name));
             }
         }
 

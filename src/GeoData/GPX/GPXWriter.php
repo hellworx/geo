@@ -2,6 +2,9 @@
 
 namespace GeoData\GPX;
 
+use GeoData\Exception\InvalidArgumentException;
+use GeoData\Exception\LogicException;
+use GeoData\Exception\RuntimeException;
 use GeoData\Model\Bounds;
 use GeoData\Model\Copyright;
 use GeoData\Model\Document;
@@ -29,7 +32,7 @@ use GeoData\WriterInterface;
  * so a huge track can be emitted in bounded memory; the same element methods
  * back both modes, so output is identical either way.
  */
-final class Writer implements WriterInterface
+final class GPXWriter implements WriterInterface
 {
     public const NS = 'http://www.topografix.com/GPX/1/1';
 
@@ -93,7 +96,7 @@ final class Writer implements WriterInterface
         $this->assertIdle();
         $writer = new \XMLWriter();
         if (!@$writer->openURI($path)) {
-            throw new \RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
+            throw new RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
         }
         $this->writer = $writer;
         $this->memory = false;
@@ -114,13 +117,59 @@ final class Writer implements WriterInterface
     }
 
     /**
-     * Returns an incremental writer that accepts reader stream events.
+     * Applies one event from GPXReader::stream(), so a stream can be copied or
+     * converted in bounded memory. The document must already be started with
+     * start() or startString(); the document end event carries accumulated
+     * root extensions, which are written when it arrives. Call end() to
+     * finish.
+     *
+     * @param array{event: string, value: mixed} $event
      */
-    public function newStream(): StreamWriter
+    public function apply(array $event): void
     {
-        $this->requireWriter();
-
-        return new StreamWriter($this);
+        $name = $event['event'];
+        switch ($name) {
+            case GPXReader::DOCUMENT_START:
+                return;
+            case GPXReader::METADATA:
+                $this->writeMetadata($this->eventModel($event, Metadata::class));
+                return;
+            case GPXReader::WAYPOINT:
+                $this->writeWaypoint($this->eventModel($event, Waypoint::class));
+                return;
+            case GPXReader::ROUTE_START:
+                $this->startRoute($this->eventModel($event, Route::class));
+                return;
+            case GPXReader::ROUTE_POINT:
+                $this->writeRoutePoint($this->eventModel($event, RoutePoint::class));
+                return;
+            case GPXReader::ROUTE_END:
+                $this->endRoute();
+                return;
+            case GPXReader::TRACK_START:
+                $this->startTrack($this->eventModel($event, Track::class));
+                return;
+            case GPXReader::TRACK_SEGMENT_START:
+                $this->startSegment();
+                return;
+            case GPXReader::TRACK_POINT:
+                $this->writeTrackPoint($this->eventModel($event, TrackPoint::class));
+                return;
+            case GPXReader::TRACK_SEGMENT_END:
+                $this->endSegment($this->eventModel($event, TrackSegment::class));
+                return;
+            case GPXReader::TRACK_END:
+                $this->endTrack();
+                return;
+            case GPXReader::DOCUMENT_END:
+                $document = $this->eventModel($event, Document::class);
+                if (!$document->getExtensions()->isEmpty()) {
+                    $this->writeExtensions($document->getExtensions());
+                }
+                return;
+            default:
+                throw new RuntimeException(sprintf('Unknown GPX stream event "%s".', $name));
+        }
     }
 
     /**
@@ -132,7 +181,7 @@ final class Writer implements WriterInterface
         $writer = $this->requireWriter();
         if ($this->stage !== self::STAGE_ENDED) {
             if ($this->depth !== 1) {
-                throw new \LogicException('The GPX document has unclosed elements.');
+                throw new LogicException('The GPX document has unclosed elements.');
             }
             $writer->endElement();
             $writer->endDocument();
@@ -170,7 +219,7 @@ final class Writer implements WriterInterface
     {
         $this->enterStage(self::STAGE_ROUTES);
         if ($this->depth !== 1) {
-            throw new \LogicException('A route cannot start inside another route or track.');
+            throw new LogicException('A route cannot start inside another route or track.');
         }
         $writer = $this->requireWriter();
         $writer->startElement('rte');
@@ -182,7 +231,7 @@ final class Writer implements WriterInterface
     {
         $this->requireStage(self::STAGE_ROUTES);
         if ($this->depth !== 2) {
-            throw new \LogicException('A route point requires an open route element.');
+            throw new LogicException('A route point requires an open route element.');
         }
         $this->writePoint('rtept', $point);
     }
@@ -191,7 +240,7 @@ final class Writer implements WriterInterface
     {
         $this->requireStage(self::STAGE_ROUTES);
         if ($this->depth !== 2) {
-            throw new \LogicException('There is no open route element to close.');
+            throw new LogicException('There is no open route element to close.');
         }
         $this->requireWriter()->endElement();
         $this->depth = 1;
@@ -205,7 +254,7 @@ final class Writer implements WriterInterface
     {
         $this->enterStage(self::STAGE_TRACKS);
         if ($this->depth !== 1) {
-            throw new \LogicException('A track cannot start inside another route or track.');
+            throw new LogicException('A track cannot start inside another route or track.');
         }
         $writer = $this->requireWriter();
         $writer->startElement('trk');
@@ -217,7 +266,7 @@ final class Writer implements WriterInterface
     {
         $this->requireStage(self::STAGE_TRACKS);
         if ($this->depth !== 2) {
-            throw new \LogicException('A track segment requires an open track element.');
+            throw new LogicException('A track segment requires an open track element.');
         }
         $this->requireWriter()->startElement('trkseg');
         $this->depth = 3;
@@ -227,7 +276,7 @@ final class Writer implements WriterInterface
     {
         $this->requireStage(self::STAGE_TRACKS);
         if ($this->depth !== 3) {
-            throw new \LogicException('A track point requires an open track segment.');
+            throw new LogicException('A track point requires an open track segment.');
         }
         $this->writePoint('trkpt', $point);
     }
@@ -240,7 +289,7 @@ final class Writer implements WriterInterface
     {
         $this->requireStage(self::STAGE_TRACKS);
         if ($this->depth !== 3) {
-            throw new \LogicException('There is no open track segment to close.');
+            throw new LogicException('There is no open track segment to close.');
         }
         $writer = $this->requireWriter();
         if ($segment !== null) {
@@ -254,7 +303,7 @@ final class Writer implements WriterInterface
     {
         $this->requireStage(self::STAGE_TRACKS);
         if ($this->depth !== 2) {
-            throw new \LogicException('There is no open track element to close.');
+            throw new LogicException('There is no open track element to close.');
         }
         $this->requireWriter()->endElement();
         $this->depth = 1;
@@ -268,10 +317,10 @@ final class Writer implements WriterInterface
     {
         $this->enterStage(self::STAGE_EXTENSIONS);
         if ($this->depth !== 1) {
-            throw new \LogicException('Root extensions require the document to be at top level.');
+            throw new LogicException('Root extensions require the document to be at top level.');
         }
         if ($this->rootExtensionsWritten) {
-            throw new \LogicException('Root extensions have already been written.');
+            throw new LogicException('Root extensions have already been written.');
         }
         $this->rootExtensionsWritten = true;
         $this->writeExtensionsElement($extensions);
@@ -282,7 +331,7 @@ final class Writer implements WriterInterface
         $this->assertIdle();
         $writer = new \XMLWriter();
         if (!@$writer->openURI($path)) {
-            throw new \RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
+            throw new RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
         }
         $this->writer = $writer;
         $this->memory = false;
@@ -303,7 +352,7 @@ final class Writer implements WriterInterface
     {
         $version = $this->defaultString($document->getVersion(), '1.1');
         if ($version !== '1.1') {
-            throw new \InvalidArgumentException('Only GPX version 1.1 can be written.');
+            throw new InvalidArgumentException('Only GPX version 1.1 can be written.');
         }
         $this->startGpx($document->getCreator());
     }
@@ -388,7 +437,7 @@ final class Writer implements WriterInterface
         $writer->startElement('author');
         $this->writeText('name', $person->getName());
         if (($person->getEmailId() === null) !== ($person->getEmailDomain() === null)) {
-            throw new \InvalidArgumentException('A GPX email requires both id and domain.');
+            throw new InvalidArgumentException('A GPX email requires both id and domain.');
         }
         if ($person->getEmailId() !== null && $person->getEmailDomain() !== null) {
             $this->assertValidString($person->getEmailId(), 'author email id');
@@ -399,7 +448,7 @@ final class Writer implements WriterInterface
             $writer->endElement();
         }
         if (count($person->getLinks()) > 1) {
-            throw new \InvalidArgumentException('A GPX author may have only one link.');
+            throw new InvalidArgumentException('A GPX author may have only one link.');
         }
         foreach ($person->getLinks() as $link) {
             $this->writeLink($link);
@@ -535,17 +584,17 @@ final class Writer implements WriterInterface
             return;
         }
         if (preg_match('//u', $value) !== 1) {
-            throw new \InvalidArgumentException(sprintf('GPX field "%s" must be valid UTF-8.', $field));
+            throw new InvalidArgumentException(sprintf('GPX field "%s" must be valid UTF-8.', $field));
         }
         if (preg_match('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', $value) === 1) {
-            throw new \InvalidArgumentException(sprintf('GPX field "%s" contains invalid XML characters.', $field));
+            throw new InvalidArgumentException(sprintf('GPX field "%s" contains invalid XML characters.', $field));
         }
     }
 
     private function assertGpxLongitude(float $longitude): void
     {
         if ($longitude <= -180.0 || $longitude >= 180.0) {
-            throw new \InvalidArgumentException('GPX longitudes must be greater than -180 and less than 180 degrees.');
+            throw new InvalidArgumentException('GPX longitudes must be greater than -180 and less than 180 degrees.');
         }
     }
 
@@ -585,7 +634,7 @@ final class Writer implements WriterInterface
     private function number(float $value): string
     {
         if (!is_finite($value)) {
-            throw new \InvalidArgumentException('GPX numeric values must be finite.');
+            throw new InvalidArgumentException('GPX numeric values must be finite.');
         }
         if ($value === 0.0) {
             return '0';
@@ -620,7 +669,7 @@ final class Writer implements WriterInterface
     private function assertIdle(): void
     {
         if ($this->writer !== null) {
-            throw new \LogicException('The GPX writer already has an open document.');
+            throw new LogicException('The GPX writer already has an open document.');
         }
     }
 
@@ -628,10 +677,10 @@ final class Writer implements WriterInterface
     {
         $this->requireWriter();
         if ($stage === self::STAGE_METADATA && $this->stage !== self::STAGE_START) {
-            throw new \LogicException('GPX metadata must be written before other content.');
+            throw new LogicException('GPX metadata must be written before other content.');
         }
         if ($this->stage > $stage) {
-            throw new \LogicException('The GPX content is written out of schema order.');
+            throw new LogicException('The GPX content is written out of schema order.');
         }
         $this->stage = $stage;
     }
@@ -640,20 +689,40 @@ final class Writer implements WriterInterface
     {
         $this->requireWriter();
         if ($this->stage !== $stage) {
-            throw new \LogicException('This operation is not valid at the current document position.');
+            throw new LogicException('This operation is not valid at the current document position.');
         }
     }
 
     private function requireWriter(): \XMLWriter
     {
         if ($this->writer === null) {
-            throw new \LogicException('The GPX writer has no open document; call start() first.');
+            throw new LogicException('The GPX writer has no open document; call start() first.');
         }
         if ($this->stage === self::STAGE_ENDED) {
-            throw new \LogicException('The GPX document is already closed.');
+            throw new LogicException('The GPX document is already closed.');
         }
 
         return $this->writer;
+    }
+
+    /**
+     * @template TModel of object
+     * @param array{event: string, value: mixed} $event
+     * @param class-string<TModel> $class
+     * @return TModel
+     */
+    private function eventModel(array $event, string $class): object
+    {
+        $value = $event['value'];
+        if (!$value instanceof $class) {
+            throw new RuntimeException(sprintf(
+                'GPX stream event "%s" must carry a %s value.',
+                $event['event'],
+                $class
+            ));
+        }
+
+        return $value;
     }
 
     /**
