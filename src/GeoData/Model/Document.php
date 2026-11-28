@@ -37,6 +37,7 @@ final class Document
     private ?string $rootType = null;
     private ?string $creator = null;
     private ?string $version = null;
+    private ?\GeoData\Model\Kml\KmlRoot $kml = null;
 
     public function __construct()
     {
@@ -195,5 +196,18 @@ final class Document
     public function setRootType(?string $rootType): void
     {
         $this->rootType = $rootType;
+    }
+
+    /**
+     * The KML tree, when this document was read from KML.
+     */
+    public function getKml(): ?\GeoData\Model\Kml\KmlRoot
+    {
+        return $this->kml;
+    }
+
+    public function setKml(?\GeoData\Model\Kml\KmlRoot $kml): void
+    {
+        $this->kml = $kml;
     }
 }

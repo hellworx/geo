@@ -78,6 +78,42 @@ final class StreamingLargeTest extends TestCase
         $this->assertGreaterThan(0.0, $stats['length_m']);
     }
 
+    public function testStreamWritesAndReadsBackUnderMemoryLimit(): void
+    {
+        $targetBytes = self::targetBytes();
+        // Each generated <trkpt> line is shorter than 70 bytes.
+        $points = intdiv($targetBytes, 70) + 1000;
+
+        $this->path = (string) tempnam(sys_get_temp_dir(), 'geodata-large-');
+        $script = __DIR__ . '/stream-roundtrip.php';
+        $command = escapeshellarg(PHP_BINARY)
+            . ' -d memory_limit=' . self::MEMORY_LIMIT . ' '
+            . escapeshellarg($script)
+            . ' '
+            . escapeshellarg($this->path)
+            . ' '
+            . $points;
+        exec($command . ' 2>&1', $output, $exitCode);
+
+        $result = implode("\n", $output);
+        $this->assertSame(0, $exitCode, $result);
+        $this->assertStringContainsString('written_points=' . $points, $result);
+        $this->assertStringContainsString('points=' . $points, $result);
+        $this->assertStringContainsString('tracks=1', $result);
+        $this->assertStringContainsString('segments=1', $result);
+        $this->assertStringContainsString('peak_bytes=', $result);
+        $this->assertStringContainsString('first_lon=19.000000', $result);
+        $this->assertStringContainsString(
+            'last_lon=' . sprintf('%.6F', 19.0 + (($points - 1) % 100000) / 1000000),
+            $result
+        );
+
+        clearstatcache(true, $this->path);
+        $size = filesize($this->path);
+        $this->assertNotFalse($size);
+        $this->assertGreaterThan($targetBytes, $size);
+    }
+
     private static function targetBytes(): int
     {
         $bytes = filter_var(

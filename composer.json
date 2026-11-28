@@ -37,6 +37,6 @@
         }
     },
     "suggest": {
-        "ext-zip": "Required for KMZ support (planned)"
+        "ext-zip": "Required for KMZ reading and writing"
     }
 }

@@ -6,11 +6,13 @@ use GeoData\Model\Bounds;
 use GeoData\Model\Copyright;
 use GeoData\Model\Document;
 use GeoData\Model\Extension\ExtensionBag;
-use GeoData\Model\Extension\XmlElement;
+use GeoData\Model\Extension\XmlTreeWriter;
 use GeoData\Model\GPS\Path;
 use GeoData\Model\GPS\Point;
 use GeoData\Model\GPS\Route;
+use GeoData\Model\GPS\RoutePoint;
 use GeoData\Model\GPS\Track;
+use GeoData\Model\GPS\TrackPoint;
 use GeoData\Model\GPS\TrackSegment;
 use GeoData\Model\GPS\Waypoint;
 use GeoData\Model\Link;
@@ -20,12 +22,18 @@ use GeoData\WriterInterface;
 
 /**
  * XMLWriter based GPX 1.1 writer in schema order.
+ *
+ * The writer has two modes. The document methods from WriterInterface build a
+ * whole document at once. The incremental methods (start(), startString(),
+ * writeMetadata(), startRoute(), startSegment(), ...) write element by element
+ * so a huge track can be emitted in bounded memory; the same element methods
+ * back both modes, so output is identical either way.
  */
 final class Writer implements WriterInterface
 {
-    private const NS = 'http://www.topografix.com/GPX/1/1';
+    public const NS = 'http://www.topografix.com/GPX/1/1';
 
-    private const KNOWN_PREFIXES = [
+    public const KNOWN_PREFIXES = [
         'http://www.garmin.com/xmlschemas/TrackPointExtension/v1' => 'gpxtpx',
         'http://www.garmin.com/xmlschemas/TrackPointExtension/v2' => 'gpxtpx',
         'http://www.garmin.com/xmlschemas/GpxExtensions/v3' => 'gpxx',
@@ -36,94 +44,327 @@ final class Writer implements WriterInterface
         'http://www.w3.org/2001/XMLSchema-instance' => 'xsi',
     ];
 
-    /** @var array<string, string> */
-    private array $prefixes = [];
-    private int $prefixCounter = 0;
+    private const STAGE_START = 0;
+    private const STAGE_METADATA = 1;
+    private const STAGE_WAYPOINTS = 2;
+    private const STAGE_ROUTES = 3;
+    private const STAGE_TRACKS = 4;
+    private const STAGE_EXTENSIONS = 5;
+    private const STAGE_ENDED = 6;
+
+    private ?XmlTreeWriter $tree = null;
+
+    private ?\XMLWriter $writer = null;
+    private bool $memory = false;
+    private int $stage = self::STAGE_START;
+    private int $depth = 0;
 
     public function writeFile(Document $document, string $path): void
     {
-        $writer = new \XMLWriter();
-        if (!@$writer->openURI($path)) {
-            throw new \RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
-        }
-        $this->writeDocument($writer, $document);
-        $writer->flush();
+        $this->openFile($path, $document);
+        $this->writeDocumentBody($document);
+        $this->end();
     }
 
     public function writeString(Document $document): string
     {
-        $writer = new \XMLWriter();
-        $writer->openMemory();
-        $this->writeDocument($writer, $document);
-        return $writer->outputMemory();
+        $this->openMemory($document);
+        $this->writeDocumentBody($document);
+
+        return (string) $this->end();
     }
 
-    private function writeDocument(\XMLWriter $writer, Document $document): void
+    /**
+     * Starts an incremental document written to a file path.
+     */
+    public function start(string $path, ?string $creator = null): void
     {
-        $this->prefixes = self::KNOWN_PREFIXES;
-        $this->prefixCounter = 0;
+        $this->assertIdle();
+        $writer = new \XMLWriter();
+        if (!@$writer->openURI($path)) {
+            throw new \RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
+        }
+        $this->writer = $writer;
+        $this->memory = false;
+        $this->startGpx($creator);
+    }
 
-        $writer->setIndent(true);
-        $writer->setIndentString('  ');
-        $writer->startDocument('1.0', 'UTF-8');
+    /**
+     * Starts an incremental document kept in memory; end() returns it.
+     */
+    public function startString(?string $creator = null): void
+    {
+        $this->assertIdle();
+        $writer = new \XMLWriter();
+        $writer->openMemory();
+        $this->writer = $writer;
+        $this->memory = true;
+        $this->startGpx($creator);
+    }
 
+    /**
+     * Returns an incremental writer that accepts reader stream events.
+     */
+    public function newStream(): StreamWriter
+    {
+        $this->requireWriter();
+
+        return new StreamWriter($this);
+    }
+
+    /**
+     * Closes the gpx element, flushes and releases the writer. Returns the
+     * written XML for startString(), or null for start().
+     */
+    public function end(): ?string
+    {
+        $writer = $this->requireWriter();
+        if ($this->stage !== self::STAGE_ENDED) {
+            if ($this->depth !== 1) {
+                throw new \LogicException('The GPX document has unclosed elements.');
+            }
+            $writer->endElement();
+            $writer->endDocument();
+            $this->stage = self::STAGE_ENDED;
+        }
+
+        $output = null;
+        if ($this->memory) {
+            $output = $writer->outputMemory(true);
+        } else {
+            $writer->flush();
+        }
+        $this->writer = null;
+
+        return $output;
+    }
+
+    public function writeMetadata(Metadata $metadata): void
+    {
+        $this->enterStage(self::STAGE_METADATA);
+        $this->writeMetadataElement($metadata);
+    }
+
+    public function writeWaypoint(Waypoint $waypoint): void
+    {
+        $this->enterStage(self::STAGE_WAYPOINTS);
+        $this->writePoint('wpt', $waypoint);
+    }
+
+    /**
+     * Opens a route element and writes its header fields and extensions; route
+     * points follow via writeRoutePoint() and endRoute() closes it.
+     */
+    public function startRoute(Route $route): void
+    {
+        $this->enterStage(self::STAGE_ROUTES);
+        $writer = $this->requireWriter();
+        $writer->startElement('rte');
+        $this->depth = 2;
+        $this->writePathFields($route);
+    }
+
+    public function writeRoutePoint(RoutePoint $point): void
+    {
+        $this->requireStage(self::STAGE_ROUTES);
+        if ($this->depth !== 2) {
+            throw new \LogicException('A route point requires an open route element.');
+        }
+        $this->writePoint('rtept', $point);
+    }
+
+    public function endRoute(): void
+    {
+        $this->requireStage(self::STAGE_ROUTES);
+        if ($this->depth !== 2) {
+            throw new \LogicException('There is no open route element to close.');
+        }
+        $this->requireWriter()->endElement();
+        $this->depth = 1;
+    }
+
+    /**
+     * Opens a track element and writes its header fields and extensions;
+     * segments follow via startSegment() and endTrack() closes the track.
+     */
+    public function startTrack(Track $track): void
+    {
+        $this->enterStage(self::STAGE_TRACKS);
+        $writer = $this->requireWriter();
+        $writer->startElement('trk');
+        $this->depth = 2;
+        $this->writePathFields($track);
+    }
+
+    public function startSegment(): void
+    {
+        $this->requireStage(self::STAGE_TRACKS);
+        if ($this->depth !== 2) {
+            throw new \LogicException('A track segment requires an open track element.');
+        }
+        $this->requireWriter()->startElement('trkseg');
+        $this->depth = 3;
+    }
+
+    public function writeTrackPoint(TrackPoint $point): void
+    {
+        $this->requireStage(self::STAGE_TRACKS);
+        if ($this->depth !== 3) {
+            throw new \LogicException('A track point requires an open track segment.');
+        }
+        $this->writePoint('trkpt', $point);
+    }
+
+    /**
+     * Writes the segment extensions, when a segment object is given, and
+     * closes the trkseg element.
+     */
+    public function endSegment(?TrackSegment $segment = null): void
+    {
+        $this->requireStage(self::STAGE_TRACKS);
+        if ($this->depth !== 3) {
+            throw new \LogicException('There is no open track segment to close.');
+        }
+        $writer = $this->requireWriter();
+        if ($segment !== null) {
+            $this->writeExtensionsElement($segment->getExtensions());
+        }
+        $writer->endElement();
+        $this->depth = 2;
+    }
+
+    public function endTrack(): void
+    {
+        $this->requireStage(self::STAGE_TRACKS);
+        if ($this->depth !== 2) {
+            throw new \LogicException('There is no open track element to close.');
+        }
+        $this->requireWriter()->endElement();
+        $this->depth = 1;
+    }
+
+    /**
+     * Writes root-level extensions, which must come after all other document
+     * content.
+     */
+    public function writeExtensions(ExtensionBag $extensions): void
+    {
+        $this->enterStage(self::STAGE_EXTENSIONS);
+        if ($this->depth !== 1) {
+            throw new \LogicException('Root extensions require the document to be at top level.');
+        }
+        $this->writeExtensionsElement($extensions);
+    }
+
+    private function openFile(string $path, Document $document): void
+    {
+        $this->assertIdle();
+        $writer = new \XMLWriter();
+        if (!@$writer->openURI($path)) {
+            throw new \RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
+        }
+        $this->writer = $writer;
+        $this->memory = false;
+        $this->startGpxForDocument($document);
+    }
+
+    private function openMemory(Document $document): void
+    {
+        $this->assertIdle();
+        $writer = new \XMLWriter();
+        $writer->openMemory();
+        $this->writer = $writer;
+        $this->memory = true;
+        $this->startGpxForDocument($document);
+    }
+
+    private function startGpxForDocument(Document $document): void
+    {
         $version = $this->defaultString($document->getVersion(), '1.1');
         if ($version !== '1.1') {
             throw new \InvalidArgumentException('Only GPX version 1.1 can be written.');
         }
-        $creator = $this->defaultString($document->getCreator(), 'GeoData');
-        $this->assertValidString($creator, 'creator');
+        $this->startGpx($document->getCreator());
+    }
 
+    private function startGpx(?string $creator): void
+    {
+        $this->tree = new XmlTreeWriter(self::KNOWN_PREFIXES);
+        $this->stage = self::STAGE_START;
+        $this->depth = 0;
+
+        $writer = $this->requireWriter();
+        $this->assertValidString($creator, 'creator');
+        $creator = $this->defaultString($creator, 'GeoData');
+
+        $writer->setIndent(true);
+        $writer->setIndentString('  ');
+        $writer->startDocument('1.0', 'UTF-8');
         $writer->startElement('gpx');
-        $writer->writeAttribute('version', $version);
+        $writer->writeAttribute('version', '1.1');
         $writer->writeAttribute('creator', $creator);
         $writer->writeAttribute('xmlns', self::NS);
+        $this->depth = 1;
+    }
 
+    private function writeDocumentBody(Document $document): void
+    {
         if ($document->getMetadata() !== null) {
-            $this->writeMetadata($writer, $document->getMetadata());
+            $this->writeMetadata($document->getMetadata());
         }
         foreach ($document->getWaypoints() as $waypoint) {
-            $this->writePoint($writer, 'wpt', $waypoint);
+            $this->writeWaypoint($waypoint);
         }
         foreach ($document->getRoutes() as $route) {
-            $this->writeRoute($writer, $route);
+            $this->startRoute($route);
+            foreach ($route->getPoints() as $point) {
+                $this->writeRoutePoint($point);
+            }
+            $this->endRoute();
         }
         foreach ($document->getTracks() as $track) {
-            $this->writeTrack($writer, $track);
+            $this->startTrack($track);
+            foreach ($track->getSegments() as $segment) {
+                $this->startSegment();
+                foreach ($segment->getPoints() as $point) {
+                    $this->writeTrackPoint($point);
+                }
+                $this->endSegment($segment);
+            }
+            $this->endTrack();
         }
-        $this->writeExtensions($writer, $document->getExtensions());
-
-        $writer->endElement();
-        $writer->endDocument();
+        $this->writeExtensions($document->getExtensions());
     }
 
-    private function writeMetadata(\XMLWriter $writer, Metadata $metadata): void
+    private function writeMetadataElement(Metadata $metadata): void
     {
+        $writer = $this->requireWriter();
         $writer->startElement('metadata');
-        $this->writeText($writer, 'name', $metadata->getName());
-        $this->writeText($writer, 'desc', $metadata->getDescription());
+        $this->writeText('name', $metadata->getName());
+        $this->writeText('desc', $metadata->getDescription());
         if ($metadata->getAuthor() !== null) {
-            $this->writePerson($writer, $metadata->getAuthor());
+            $this->writePerson($metadata->getAuthor());
         }
         if ($metadata->getCopyright() !== null) {
-            $this->writeCopyright($writer, $metadata->getCopyright());
+            $this->writeCopyright($metadata->getCopyright());
         }
         foreach ($metadata->getLinks() as $link) {
-            $this->writeLink($writer, $link);
+            $this->writeLink($link);
         }
-        $this->writeTime($writer, 'time', $metadata->getTime(), $metadata->getTimeString());
-        $this->writeText($writer, 'keywords', $metadata->getKeywords());
+        $this->writeTime('time', $metadata->getTime(), $metadata->getTimeString());
+        $this->writeText('keywords', $metadata->getKeywords());
         if ($metadata->getBounds() !== null) {
-            $this->writeBounds($writer, $metadata->getBounds());
+            $this->writeBounds($metadata->getBounds());
         }
-        $this->writeExtensions($writer, $metadata->getExtensions());
+        $this->writeExtensionsElement($metadata->getExtensions());
         $writer->endElement();
     }
 
-    private function writePerson(\XMLWriter $writer, Person $person): void
+    private function writePerson(Person $person): void
     {
+        $writer = $this->requireWriter();
         $writer->startElement('author');
-        $this->writeText($writer, 'name', $person->getName());
+        $this->writeText('name', $person->getName());
         if ($person->getEmailId() !== null && $person->getEmailDomain() !== null) {
             $this->assertValidString($person->getEmailId(), 'author email id');
             $this->assertValidString($person->getEmailDomain(), 'author email domain');
@@ -136,33 +377,36 @@ final class Writer implements WriterInterface
             throw new \InvalidArgumentException('A GPX author may have only one link.');
         }
         foreach ($person->getLinks() as $link) {
-            $this->writeLink($writer, $link);
+            $this->writeLink($link);
         }
         $writer->endElement();
     }
 
-    private function writeCopyright(\XMLWriter $writer, Copyright $copyright): void
+    private function writeCopyright(Copyright $copyright): void
     {
+        $writer = $this->requireWriter();
         $writer->startElement('copyright');
         $this->assertValidString($copyright->getAuthor(), 'copyright author');
         $writer->writeAttribute('author', $copyright->getAuthor());
-        $this->writeText($writer, 'year', $copyright->getYear());
-        $this->writeText($writer, 'license', $copyright->getLicense());
+        $this->writeText('year', $copyright->getYear());
+        $this->writeText('license', $copyright->getLicense());
         $writer->endElement();
     }
 
-    private function writeLink(\XMLWriter $writer, Link $link): void
+    private function writeLink(Link $link): void
     {
+        $writer = $this->requireWriter();
         $writer->startElement('link');
         $this->assertValidString($link->getHref(), 'link href');
         $writer->writeAttribute('href', $link->getHref());
-        $this->writeText($writer, 'text', $link->getText());
-        $this->writeText($writer, 'type', $link->getType());
+        $this->writeText('text', $link->getText());
+        $this->writeText('type', $link->getType());
         $writer->endElement();
     }
 
-    private function writeBounds(\XMLWriter $writer, Bounds $bounds): void
+    private function writeBounds(Bounds $bounds): void
     {
+        $writer = $this->requireWriter();
         $writer->startElement('bounds');
         $this->assertGpxLongitude($bounds->getMinLongitude());
         $this->assertGpxLongitude($bounds->getMaxLongitude());
@@ -173,11 +417,12 @@ final class Writer implements WriterInterface
         $writer->endElement();
     }
 
-    private function writePoint(\XMLWriter $writer, string $element, Point $point): void
+    private function writePoint(string $element, Point $point): void
     {
         $position = $point->getPosition();
         $this->assertGpxLongitude($position->getLongitude());
 
+        $writer = $this->requireWriter();
         $writer->startElement($element);
         $writer->writeAttribute('lat', $this->number($position->getLatitude()));
         $writer->writeAttribute('lon', $this->number($position->getLongitude()));
@@ -186,179 +431,77 @@ final class Writer implements WriterInterface
         if ($altitude !== null) {
             $writer->writeElement('ele', $this->number($altitude));
         }
-        $this->writeTime($writer, 'time', $point->getTime(), $point->getTimeString());
-        $this->writeNumberElement($writer, 'magvar', $point->getMagneticVariation());
-        $this->writeNumberElement($writer, 'geoidheight', $point->getGeoidHeight());
-        $this->writeText($writer, 'name', $point->getName());
-        $this->writeText($writer, 'cmt', $point->getComment());
-        $this->writeText($writer, 'desc', $point->getDescription());
-        $this->writeText($writer, 'src', $point->getSource());
+        $this->writeTime('time', $point->getTime(), $point->getTimeString());
+        $this->writeNumberElement('magvar', $point->getMagneticVariation());
+        $this->writeNumberElement('geoidheight', $point->getGeoidHeight());
+        $this->writeText('name', $point->getName());
+        $this->writeText('cmt', $point->getComment());
+        $this->writeText('desc', $point->getDescription());
+        $this->writeText('src', $point->getSource());
         foreach ($point->getLinks() as $link) {
-            $this->writeLink($writer, $link);
+            $this->writeLink($link);
         }
-        $this->writeText($writer, 'sym', $point->getSymbol());
-        $this->writeText($writer, 'type', $point->getType());
-        $this->writeText($writer, 'fix', $point->getFix());
+        $this->writeText('sym', $point->getSymbol());
+        $this->writeText('type', $point->getType());
+        $this->writeText('fix', $point->getFix());
         if ($point->getSatellites() !== null) {
             $writer->writeElement('sat', (string) $point->getSatellites());
         }
-        $this->writeNumberElement($writer, 'hdop', $point->getHdop());
-        $this->writeNumberElement($writer, 'vdop', $point->getVdop());
-        $this->writeNumberElement($writer, 'pdop', $point->getPdop());
-        $this->writeNumberElement($writer, 'ageofdgpsdata', $point->getAgeOfDgpsData());
+        $this->writeNumberElement('hdop', $point->getHdop());
+        $this->writeNumberElement('vdop', $point->getVdop());
+        $this->writeNumberElement('pdop', $point->getPdop());
+        $this->writeNumberElement('ageofdgpsdata', $point->getAgeOfDgpsData());
         if ($point->getDgpsStationId() !== null) {
             $writer->writeElement('dgpsid', (string) $point->getDgpsStationId());
         }
-        $this->writeExtensions($writer, $point->getExtensions());
+        $this->writeExtensionsElement($point->getExtensions());
 
         $writer->endElement();
     }
 
-    private function writeRoute(\XMLWriter $writer, Route $route): void
+    private function writePathFields(Path $path): void
     {
-        $writer->startElement('rte');
-        $this->writePathFields($writer, $route);
-        foreach ($route->getPoints() as $point) {
-            $this->writePoint($writer, 'rtept', $point);
-        }
-        $writer->endElement();
-    }
-
-    private function writeTrack(\XMLWriter $writer, Track $track): void
-    {
-        $writer->startElement('trk');
-        $this->writePathFields($writer, $track);
-        foreach ($track->getSegments() as $segment) {
-            $this->writeTrackSegment($writer, $segment);
-        }
-        $writer->endElement();
-    }
-
-    private function writeTrackSegment(\XMLWriter $writer, TrackSegment $segment): void
-    {
-        $writer->startElement('trkseg');
-        foreach ($segment->getPoints() as $point) {
-            $this->writePoint($writer, 'trkpt', $point);
-        }
-        $this->writeExtensions($writer, $segment->getExtensions());
-        $writer->endElement();
-    }
-
-    private function writePathFields(\XMLWriter $writer, Path $path): void
-    {
-        $this->writeText($writer, 'name', $path->getName());
-        $this->writeText($writer, 'cmt', $path->getComment());
-        $this->writeText($writer, 'desc', $path->getDescription());
-        $this->writeText($writer, 'src', $path->getSource());
+        $this->writeText('name', $path->getName());
+        $this->writeText('cmt', $path->getComment());
+        $this->writeText('desc', $path->getDescription());
+        $this->writeText('src', $path->getSource());
         foreach ($path->getLinks() as $link) {
-            $this->writeLink($writer, $link);
+            $this->writeLink($link);
         }
         if ($path->getNumber() !== null) {
-            $writer->writeElement('number', (string) $path->getNumber());
+            $this->requireWriter()->writeElement('number', (string) $path->getNumber());
         }
-        $this->writeText($writer, 'type', $path->getType());
-        $this->writeExtensions($writer, $path->getExtensions());
+        $this->writeText('type', $path->getType());
+        $this->writeExtensionsElement($path->getExtensions());
     }
 
-    private function writeExtensions(\XMLWriter $writer, ExtensionBag $extensions): void
+    private function writeExtensionsElement(ExtensionBag $extensions): void
     {
-        if ($extensions->isEmpty()) {
-            return;
-        }
-
-        // Indentation would inject whitespace into mixed-content extension
-        // subtrees and corrupt their semantic round-trip.
-        $writer->setIndent(false);
-        $writer->startElement('extensions');
-        foreach ($extensions->all() as $element) {
-            $declared = ['' => self::NS];
-            $this->writeXmlElement($writer, $element, $declared);
-        }
-        $writer->endElement();
-        $writer->setIndent(true);
+        $this->requireTree()->writeBag(
+            $this->requireWriter(),
+            $extensions,
+            'extensions',
+            ['' => self::NS],
+            'GPX extension'
+        );
     }
 
-    /**
-     * @param array<string, string> $declared prefix to namespace URI in scope
-     */
-    private function writeXmlElement(\XMLWriter $writer, XmlElement $element, array &$declared): void
+    private function requireTree(): XmlTreeWriter
     {
-        $namespace = $element->getNamespace();
-        $prefix = $element->getPrefix();
-
-        if ($namespace === '') {
-            $prefix = '';
-        } else {
-            $prefix = $prefix ?? $this->prefixFor($namespace);
+        if ($this->tree === null) {
+            $this->tree = new XmlTreeWriter(self::KNOWN_PREFIXES);
         }
 
-        $name = $prefix === '' ? $element->getLocalName() : $prefix . ':' . $element->getLocalName();
-        $writer->startElement($name);
-
-        if (($declared[$prefix] ?? null) !== $namespace) {
-            $writer->writeAttribute($prefix === '' ? 'xmlns' : 'xmlns:' . $prefix, $namespace);
-            $declared[$prefix] = $namespace;
-        }
-
-        foreach ($element->getNamespaces() as $declaredPrefix => $declaredNamespace) {
-            if (($declared[$declaredPrefix] ?? null) === $declaredNamespace) {
-                continue;
-            }
-            $writer->writeAttribute(
-                $declaredPrefix === '' ? 'xmlns' : 'xmlns:' . $declaredPrefix,
-                $declaredNamespace
-            );
-            $declared[$declaredPrefix] = $declaredNamespace;
-        }
-
-        foreach ($element->getAttributes() as $attribute) {
-            $this->assertValidString($attribute->getValue(), 'extension attribute');
-            $attributeNamespace = $attribute->getNamespace();
-            if ($attributeNamespace === null) {
-                $writer->writeAttribute($attribute->getLocalName(), $attribute->getValue());
-                continue;
-            }
-
-            $attributePrefix = $attribute->getPrefix();
-            if ($attributePrefix === null || $attributePrefix === '') {
-                $attributePrefix = $this->prefixFor($attributeNamespace);
-            }
-            if (($declared[$attributePrefix] ?? null) !== $attributeNamespace) {
-                $writer->writeAttribute('xmlns:' . $attributePrefix, $attributeNamespace);
-                $declared[$attributePrefix] = $attributeNamespace;
-            }
-            $writer->writeAttribute($attributePrefix . ':' . $attribute->getLocalName(), $attribute->getValue());
-        }
-
-        foreach ($element->getChildren() as $child) {
-            if ($child instanceof XmlElement) {
-                $childScope = $declared;
-                $this->writeXmlElement($writer, $child, $childScope);
-            } else {
-                $this->assertValidString($child, 'extension text');
-                $writer->text($child);
-            }
-        }
-
-        $writer->endElement();
+        return $this->tree;
     }
 
-    private function prefixFor(string $namespace): string
-    {
-        if (!isset($this->prefixes[$namespace])) {
-            $this->prefixCounter++;
-            $this->prefixes[$namespace] = 'ns' . $this->prefixCounter;
-        }
-        return $this->prefixes[$namespace];
-    }
-
-    private function writeText(\XMLWriter $writer, string $element, ?string $value): void
+    private function writeText(string $element, ?string $value): void
     {
         if ($value === null) {
             return;
         }
         $this->assertValidString($value, $element);
-        $writer->writeElement($element, $value);
+        $this->requireWriter()->writeElement($element, $value);
     }
 
     private function assertValidString(?string $value, string $field): void
@@ -382,7 +525,6 @@ final class Writer implements WriterInterface
     }
 
     private function writeTime(
-        \XMLWriter $writer,
         string $element,
         ?\DateTimeImmutable $time,
         ?string $original = null
@@ -392,15 +534,15 @@ final class Writer implements WriterInterface
         }
         $value = $original ?? $this->formatTime($time);
         $this->assertValidString($value, $element);
-        $writer->writeElement($element, $value);
+        $this->requireWriter()->writeElement($element, $value);
     }
 
-    private function writeNumberElement(\XMLWriter $writer, string $element, ?float $value): void
+    private function writeNumberElement(string $element, ?float $value): void
     {
         if ($value === null) {
             return;
         }
-        $writer->writeElement($element, $this->number($value));
+        $this->requireWriter()->writeElement($element, $this->number($value));
     }
 
     private function formatTime(\DateTimeImmutable $time): string
@@ -448,5 +590,44 @@ final class Writer implements WriterInterface
     {
         $value = trim((string) $value);
         return $value === '' ? $default : $value;
+    }
+
+    private function assertIdle(): void
+    {
+        if ($this->writer !== null) {
+            throw new \LogicException('The GPX writer already has an open document.');
+        }
+    }
+
+    private function enterStage(int $stage): void
+    {
+        $this->requireWriter();
+        if ($stage === self::STAGE_METADATA && $this->stage !== self::STAGE_START) {
+            throw new \LogicException('GPX metadata must be written before other content.');
+        }
+        if ($this->stage > $stage) {
+            throw new \LogicException('The GPX content is written out of schema order.');
+        }
+        $this->stage = $stage;
+    }
+
+    private function requireStage(int $stage): void
+    {
+        $this->requireWriter();
+        if ($this->stage !== $stage) {
+            throw new \LogicException('This operation is not valid at the current document position.');
+        }
+    }
+
+    private function requireWriter(): \XMLWriter
+    {
+        if ($this->writer === null) {
+            throw new \LogicException('The GPX writer has no open document; call start() first.');
+        }
+        if ($this->stage === self::STAGE_ENDED) {
+            throw new \LogicException('The GPX document is already closed.');
+        }
+
+        return $this->writer;
     }
 }

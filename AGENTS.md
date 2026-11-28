@@ -12,10 +12,11 @@
 GeoData (`hellworx/geodata`) is a small, dependency free PHP library for
 geodata. PHP 8.0+, MIT, PSR-4. Spelling is `GeoData` everywhere.
 
-Implemented: agnostic model, GeoJSON, GPX 1.1 (with extension preservation and
-point-level streaming), distance/coordinate/statistics/simplification
-algorithms. Planned: KML and KMZ. See `docs/Plan.md` for status and
-`docs/Formats.md` for mapping and loss rules.
+Implemented: agnostic model, GeoJSON, GPX 1.1 (extension preservation and
+bounded-memory streaming read/write), KML 2.2/2.3 with gx, KMZ (secure archive
+handling and lazy resources), and distance/coordinate/statistics/
+simplification algorithms. Format documentation lives in `docs/GPX.md`,
+`docs/GeoJSON.md` and `docs/KML.md`; keep it short and update it with the code.
 
 - Source: `src/GeoData` (namespace `GeoData\`)
 - Tests: `test/GeoData/Test` (namespace `Tests\GeoData\`), PHPUnit
@@ -28,8 +29,16 @@ algorithms. Planned: KML and KMZ. See `docs/Plan.md` for status and
 src/GeoData/
 ├── Algorithm/   Distance, CoordinateParser/Formatter, Statistics, Simplify
 ├── GeoJSON/     Reader, Writer
-├── GPX/         Reader (full + stream), Writer, StreamEvent, Extension codecs
-├── Model/       Document, Feature, Container, Metadata, Geometry, GPS, Extension
+├── GPX/         Reader (full + stream), Writer, StreamWriter, StreamEvent
+├── KML/         Reader, Writer, Converter
+├── KMZ/         Reader, Writer
+├── Model/
+│   ├── Kml/             AbstractObject/Feature/Container, features, geometries,
+│   │                    tours, updates, KmlRoot
+│   ├── Presentation/    styles, colors, views, time, regions, overlays, links
+│   ├── Data/            ExtendedData/Schema, ResourceRepository
+│   ├── Geometry/ GPS/   format-neutral geometry and GPX points
+│   └── Extension/       ExtensionBag, XmlElement, XmlTreeReader/Writer
 ├── Exception/   GeoDataException, ParseException, ConvergenceException
 ├── ReaderInterface.php
 └── WriterInterface.php
@@ -39,8 +48,8 @@ src/GeoData/
 
 - PHP 8.0 compatible: no readonly properties, no enums, no 8.1+ syntax.
 - No third-party runtime Composer dependencies. `ext-json`, `ext-xmlreader`,
-  and `ext-xmlwriter` are required and declared; `ext-zip` is only suggested
-  for future KMZ.
+  and `ext-xmlwriter` are required and declared; `ext-zip` is suggested and
+  required only for KMZ (`GeoData\KMZ\*` fails clearly without it).
 - Writers cannot rely on DOM/SimpleXML for whole documents; use
   `XMLReader`/`XMLWriter`.
 - XML: `LIBXML_NONET`, reject DTDs, never fetch schema locations. Validate
@@ -48,7 +57,12 @@ src/GeoData/
 - Extensions are matched by namespace URI, not prefix. Preserve unknown data,
   mixed content, and namespace declarations needed by QName attributes.
 - Tracks keep segments separate; never bridge GPS gaps implicitly.
-- `Position` order is longitude, latitude.
+- `Position` order is longitude, latitude. KML `Color` keeps `aabbggrr` order.
+- KML format-specific data lives on `Document::getKml()` (`Model\Kml\KmlRoot`).
+  Preserve unmodelled KML/gx children in `getUnknown()` bags; Atom/xAL subtrees
+  stay generic XML. KMZ resources are lazy and never extracted to disk.
+- KML conversion is explicit and lossy: use `KML\Converter` or
+  `GxTrack::toTrack()`, then report losses.
 
 ## Makefile targets
 

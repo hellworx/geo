@@ -7,8 +7,7 @@ use GeoData\Model\Bounds;
 use GeoData\Model\Copyright;
 use GeoData\Model\Document;
 use GeoData\Model\Extension\ExtensionBag;
-use GeoData\Model\Extension\XmlAttribute;
-use GeoData\Model\Extension\XmlElement;
+use GeoData\Model\Extension\XmlTreeReader;
 use GeoData\Model\GPS\Point;
 use GeoData\Model\GPS\Route;
 use GeoData\Model\GPS\RoutePoint;
@@ -957,125 +956,17 @@ final class Reader implements ReaderInterface
 
     private function parseExtensions(\XMLReader $reader, ExtensionBag $bag): void
     {
-        if ($reader->isEmptyElement) {
-            return;
-        }
-
-        $depth = $reader->depth;
-        while ($reader->read()) {
-            if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $depth) {
-                return;
-            }
-            if ($reader->nodeType === \XMLReader::ELEMENT) {
-                $bag->add($this->parseXmlElement($reader));
-            }
-        }
-
-        throw new ParseException('Unexpected end of GPX extensions.');
-    }
-
-    private function parseXmlElement(\XMLReader $reader): XmlElement
-    {
-        $element = new XmlElement(
-            $reader->namespaceURI,
-            $reader->localName,
-            $reader->prefix !== '' ? $reader->prefix : null
-        );
-
-        $qnamePrefixes = [];
-        if ($reader->hasAttributes) {
-            $reader->moveToFirstAttribute();
-            do {
-                if ($reader->namespaceURI === 'http://www.w3.org/2000/xmlns/') {
-                    $prefix = $reader->prefix === 'xmlns' ? $reader->localName : '';
-                    $element->addNamespace($prefix, $reader->value);
-                    continue;
-                }
-                if (preg_match('/^([A-Za-z_][\w.-]*):/', $reader->value, $matches) === 1) {
-                    $qnamePrefixes[$matches[1]] = true;
-                }
-                $element->addAttribute(new XmlAttribute(
-                    $reader->namespaceURI !== '' ? $reader->namespaceURI : null,
-                    $reader->localName,
-                    $reader->value,
-                    $reader->prefix !== '' ? $reader->prefix : null
-                ));
-            } while ($reader->moveToNextAttribute());
-            $reader->moveToElement();
-
-            // Namespace declarations inherited from ancestors are not reported
-            // as attributes here; resolve QName value prefixes explicitly.
-            foreach (array_keys($qnamePrefixes) as $qnamePrefix) {
-                $namespace = $reader->lookupNamespace($qnamePrefix);
-                if ($namespace !== null && $namespace !== '') {
-                    $element->addNamespace($qnamePrefix, $namespace);
-                }
-            }
-        }
-
-        if ($reader->isEmptyElement) {
-            return $element;
-        }
-
-        $depth = $reader->depth;
-        while ($reader->read()) {
-            if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $depth) {
-                break;
-            }
-            if ($reader->nodeType === \XMLReader::ELEMENT) {
-                $element->addChild($this->parseXmlElement($reader));
-            } elseif (
-                $reader->nodeType === \XMLReader::TEXT
-                || $reader->nodeType === \XMLReader::CDATA
-                || $reader->nodeType === \XMLReader::WHITESPACE
-                || $reader->nodeType === \XMLReader::SIGNIFICANT_WHITESPACE
-            ) {
-                $element->addChild($reader->value);
-            }
-        }
-
-        return $element;
+        XmlTreeReader::readBag($reader, $bag, 'GPX extensions');
     }
 
     private function text(\XMLReader $reader): string
     {
-        if ($reader->isEmptyElement) {
-            return '';
-        }
-
-        $text = '';
-        $depth = $reader->depth;
-        while ($reader->read()) {
-            if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $depth) {
-                break;
-            }
-            if (
-                $reader->nodeType === \XMLReader::TEXT
-                || $reader->nodeType === \XMLReader::CDATA
-                || $reader->nodeType === \XMLReader::WHITESPACE
-                || $reader->nodeType === \XMLReader::SIGNIFICANT_WHITESPACE
-            ) {
-                $text .= $reader->value;
-            } elseif ($reader->nodeType === \XMLReader::ELEMENT) {
-                $this->skipElement($reader);
-            }
-        }
-
-        return $text;
+        return XmlTreeReader::text($reader);
     }
 
     private function skipElement(\XMLReader $reader): void
     {
-        if ($reader->isEmptyElement) {
-            return;
-        }
-
-        $depth = $reader->depth;
-        while ($reader->read()) {
-            if ($reader->nodeType === \XMLReader::END_ELEMENT && $reader->depth === $depth) {
-                return;
-            }
-        }
+        XmlTreeReader::skip($reader);
     }
 
     private function requiredFloatAttribute(\XMLReader $reader, string $name): float

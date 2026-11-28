@@ -1,13 +1,17 @@
 # GeoData
 
-GeoData is a small, dependency free PHP library for processing geodata:
-GPX, GeoJSON, and KML/KMZ (in progress).
+GeoData is a small, dependency free PHP library for geodata: GPX, GeoJSON,
+KML and KMZ.
 
-- PHP 8.0+
+- PHP 8.0+, MIT, PSR-4
 - No runtime Composer dependencies
 - Format agnostic model with lossless extension storage
-- Streamed GPX reading for large files
-- MIT licensed
+- Bounded-memory GPX streaming read and write
+- KML styles/views/tours/ExtendedData and gx arrays
+- Secure KMZ packaging with lazy archive resources
+
+Format details: [GPX](docs/GPX.md) · [GeoJSON](docs/GeoJSON.md) ·
+[KML/KMZ](docs/KML.md).
 
 ## Install
 
@@ -15,31 +19,36 @@ GPX, GeoJSON, and KML/KMZ (in progress).
 composer require hellworx/geodata
 ```
 
-The library requires the bundled `ext-json`, `ext-xmlreader`, and
-`ext-xmlwriter` extensions. Nothing else is required for GPX and GeoJSON.
+Requires the bundled `ext-json`, `ext-xmlreader` and `ext-xmlwriter`.
+KMZ additionally needs `ext-zip`.
 
 ## Read and write
+
+Readers and writers are format specific and all offer
+`readFile()`/`readString()` and `writeFile()`/`writeString()`:
 
 ```php
 use GeoData\GPX\Reader as GpxReader;
 use GeoData\GPX\Writer as GpxWriter;
 use GeoData\GeoJSON\Reader as GeoJsonReader;
 use GeoData\GeoJSON\Writer as GeoJsonWriter;
+use GeoData\KML\Reader as KmlReader;
+use GeoData\KML\Writer as KmlWriter;
 
 $document = (new GpxReader())->readFile('ride.gpx');
 (new GpxWriter())->writeFile($document, 'ride-copy.gpx');
 
 $document = (new GeoJsonReader())->readFile('ride.geojson');
 (new GeoJsonWriter())->writeFile($document, 'ride-copy.geojson');
+
+$kml = (new KmlReader())->readFile('map.kml');
+(new KmlWriter())->writeFile($kml, 'map-copy.kml');
 ```
 
-Readers and writers are format specific. Converting between formats needs an
-explicit mapping, because GPX and GeoJSON do not share semantics. See
-`examples/gpx-to-geojson.php` and `examples/geojson-to-gpx.php`.
-
-`readString()` and `writeString()` are available on all readers and writers.
-Readers and writers implement `GeoData\ReaderInterface` and
-`GeoData\WriterInterface`.
+Same-format round-trips preserve model data, unknown GPX extensions and
+GeoJSON foreign members; they do not preserve byte formatting. Cross-format
+conversion needs an explicit mapping and is lossy, because the formats do not
+share semantics. See the examples.
 
 ## Model
 
@@ -48,9 +57,6 @@ use GeoData\Model\Document;
 use GeoData\Model\Feature;
 use GeoData\Model\Geometry\LineString;
 use GeoData\Model\Geometry\Position;
-use GeoData\Model\GPS\Track;
-use GeoData\Model\GPS\TrackPoint;
-use GeoData\Model\GPS\TrackSegment;
 
 $document = new Document();
 $document->setRootType('FeatureCollection');
@@ -59,82 +65,55 @@ $line = new LineString([
     new Position(19.9372, 50.0614),
     new Position(19.9400, 50.0620),
 ]);
-$feature = new Feature($line, (object) ['name' => 'Walk']);
-$document->addFeature($feature);
-
-$track = new Track();
-$segment = new TrackSegment();
-$point = new TrackPoint(new Position(19.9372, 50.0614, 219.0));
-$point->setTime(new DateTimeImmutable('2026-01-01T08:00:00Z'));
-$segment->addPoint($point);
-$track->addSegment($segment);
-$document->addTrack($track);
+$document->addFeature(new Feature($line, (object) ['name' => 'Walk']));
 ```
 
-Key conventions:
+`Document` holds generic `Feature`s, GPS waypoints/routes/tracks and, for KML,
+a typed tree in `getKml()`. Conventions:
 
-- `Position` is longitude, latitude, optional altitude, optional extra ordinates.
+- `Position` is longitude, latitude, then optional altitude/ordinates.
 - Tracks keep separate segments; gaps are never joined implicitly.
-- Unknown GPX extension XML is preserved in `ExtensionBag` as namespaced
-  `XmlElement` trees.
-- GeoJSON foreign members and bbox values are preserved.
+- Unknown XML is preserved as namespace-aware `XmlElement` trees.
 
-## GPX extensions
+## KML and KMZ
 
 ```php
-$track = $document->getTracks()[0];
-$point = $track->getSegments()[0]->getPoints()[0];
+use GeoData\KMZ\Reader as KmzReader;
+use GeoData\KMZ\Writer as KmzWriter;
 
-foreach ($point->getExtensions()->findByNamespace(
-    'http://www.garmin.com/xmlschemas/TrackPointExtension/v1'
-) as $extension) {
-    $heartRate = $extension->findChild('hr')?->getText();
-}
+$kmz = (new KmzReader())->readFile('map.kmz');
+$root = $kmz->getKml();
+$png = $root?->getResources()?->read('images/ground.png');
+
+(new KmzWriter())->writeFile($kmz, 'map-copy.kmz');
+// or package explicit resources (keys must match the KML hrefs):
+(new KmzWriter())->writeFile($kmz, 'other.kmz', ['images/ground.png' => $png]);
 ```
 
-Matching uses namespace URIs, not prefixes, so `gpxtpx:hr` and `ns3:hr` are the
-same extension. Unknown vendor data survives a read/write round-trip, including
-mixed content and namespace declarations used by QName attributes. Schema
-locations are never fetched and DTDs are rejected.
+KMZ resources are read lazily and never extracted to disk. See
+[docs/KML.md](docs/KML.md) for the model, preservation rules and security
+limits.
 
-For common Garmin sensor values, `GeoData\GPX\Extension\TrackPointExtension`
-offers small helpers:
+## Streaming GPX
 
-```php
-use GeoData\GPX\Extension\TrackPointExtension;
-
-$point->getExtensions()->add(TrackPointExtension::create(148, 86, 21.5));
-$hr = TrackPointExtension::heartRate($extension);
-```
-
-## Streaming large GPX files
-
-`readFile()` materializes the whole document. For files larger than memory
-budgets, stream:
+`readFile()` materializes the document. For large files use `stream()`, which
+emits `StreamEvent`s one point at a time without accumulating track points:
 
 ```php
 use GeoData\GPX\Reader;
 use GeoData\GPX\StreamEvent;
 
-$distance = 0.0;
-$previous = null;
-
 foreach ((new Reader())->stream('huge.gpx') as $event) {
-    if ($event->getName() === StreamEvent::TRACK_SEGMENT_START) {
-        $previous = null; // never bridge GPS gaps
-    } elseif ($event->getName() === StreamEvent::TRACK_POINT) {
-        $position = $event->getValue()->getPosition();
-        if ($previous !== null) {
-            $distance += GeoData\Algorithm\Distance::haversine($previous, $position);
-        }
-        $previous = $position;
+    if ($event->getName() === StreamEvent::TRACK_POINT) {
+        $point = $event->getValue();
     }
 }
 ```
 
-Events cover document start/end, metadata, waypoints, route start/point/end,
-track start, segment start/end, track points, and track end. Track points are
-never accumulated by the stream.
+Writing is incremental too. `Writer::start()` / `startString()` open a
+document that is filled element by element; `Writer::newStream()` returns a
+`StreamWriter` that accepts reader events, so streams can be copied directly.
+See [docs/GPX.md](docs/GPX.md).
 
 ## Algorithms
 
@@ -145,60 +124,51 @@ use GeoData\Algorithm\Distance;
 use GeoData\Algorithm\Simplify;
 use GeoData\Algorithm\Statistics;
 
-$meters = Distance::haversine($a, $b);        // sphere
-$meters = Distance::vincenty($a, $b);         // WGS84 ellipsoid
-$length = Distance::track($track);            // segment aware
+$meters = Distance::haversine($a, $b);   // sphere
+$meters = Distance::vincenty($a, $b);    // WGS84 ellipsoid
+$length = Distance::track($track);       // segment aware
 
 $position = CoordinateParser::parse('50°3\'52.74"N 19°56\'41.93"E');
 echo CoordinateFormatter::format($position, CoordinateFormatter::DMS);
 
 $simplified = Simplify::lineString($line, 10.0); // tolerance in meters
-
 $stats = Statistics::analyze($document);
-echo $stats->getLength(), ' m, gain ', $stats->getElevationGain(), ' m';
 ```
 
-Statistics include feature/waypoint/route/track/segment/GPS-point counts, total
-and per-track/per-segment lengths, antimeridian-aware bounds, start/end/elapsed/
-moving/stopped time, elevation min/max/gain/loss, and speed when timestamps
-exist. Non-monotonic timestamps are merged so moving time never exceeds
-elapsed time. Simplification uses a local tangent plane, so antimeridian and
-polar segments are handled correctly.
+Statistics cover counts, total/per-track/per-segment lengths,
+antimeridian-aware bounds, start/end/elapsed/moving/stopped time, elevation
+gain/loss and speed. Simplification works on a local tangent plane.
 
 ## Examples
 
 ```
 php examples/gpx-to-geojson.php examples/data/sample.gpx /tmp/out.geojson
 php examples/geojson-to-gpx.php examples/data/sample.geojson /tmp/out.gpx
+php examples/gpx-to-kml.php examples/data/sample.gpx /tmp/out.kml
+php examples/kml-to-gpx.php examples/data/sample.kml /tmp/from-kml.gpx
+php examples/kml-to-kmz.php examples/data/sample.kml /tmp/out.kmz
+php examples/kmz-to-kml.php /tmp/out.kmz /tmp/from-kmz.kml
 php examples/gpx-stats-streaming.php examples/data/sample.gpx
 php examples/gpx-simplify.php examples/data/sample.gpx /tmp/simple.gpx 10
 php examples/coordinates.php
 ```
 
-`make examples` runs all of them. See [docs/Formats.md](docs/Formats.md) for
-exact conversion and loss rules.
+`make examples` runs all of them.
 
-## Scope and limitations
+## Limitations
 
-- KML and KMZ support is planned; this release implements the model, GeoJSON,
-  GPX, streaming, and algorithms. See [docs/Plan.md](docs/Plan.md).
-- Same-format round-trips preserve model data, not byte formatting.
-- Cross-format conversion is lossy; GPX and GeoJSON have different semantics.
+- Cross-format conversion is lossy; KML styles/views/tours have no GPX or
+  GeoJSON counterpart.
+- KML and GeoJSON reading are full-document; GPX reads and writes stream.
 - Altitudes are not transformed between ellipsoid and geoid datums.
-- GPX reading and file writing stream; GeoJSON reading is full-document and
-  FeatureCollection file writing is streamed.
 
 ## Development
 
 ```
-composer install
 make check      # tests, lint, phpstan, examples, composer validate
-make coverage   # PHPUnit HTML coverage into test/results
-make test-large # same streaming acceptance test raised above 100 MiB
+make coverage   # HTML coverage into test/results
+make test-large # streaming acceptance raised above 100 MiB
 ```
-
-CI runs `make check` on PHP 8.1-8.5, coverage on 8.1, and a lint/runtime smoke
-job on PHP 8.0.
 
 ## License
 

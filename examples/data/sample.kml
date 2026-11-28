@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+  <Document>
+    <name>GeoData sample</name>
+    <description>Small KML fixture for the conversion examples.</description>
+    <Style id="line">
+      <LineStyle>
+        <color>ff0000ff</color>
+        <width>3</width>
+      </LineStyle>
+    </Style>
+    <Placemark>
+      <name>Warsaw</name>
+      <description>Sample waypoint</description>
+      <Point>
+        <coordinates>21.0122,52.2297,100</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Sample line</name>
+      <styleUrl>#line</styleUrl>
+      <LineString>
+        <coordinates>21.0122,52.2297 21.0200,52.2350 21.0300,52.2400</coordinates>
+      </LineString>
+    </Placemark>
+    <Placemark>
+      <name>Sample gx track</name>
+      <gx:Track>
+        <when>2026-01-02T03:04:05Z</when>
+        <when>2026-01-02T03:04:15Z</when>
+        <when>2026-01-02T03:04:25Z</when>
+        <gx:coord>21.0122 52.2297 100</gx:coord>
+        <gx:coord>21.0200 52.2350 105</gx:coord>
+        <gx:coord>21.0300 52.2400 110</gx:coord>
+      </gx:Track>
+    </Placemark>
+  </Document>
+</kml>
