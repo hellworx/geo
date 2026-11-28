@@ -39,6 +39,14 @@ final class FaultyStream
     /** @var resource|null */
     private $buffer;
 
+    /**
+     * PHP assigns the stream context when a wrapper is opened; the stream
+     * wrapper contract requires this to be a public property.
+     *
+     * @var resource|null
+     */
+    public $context;
+
     public static function register(): void
     {
         if (!in_array(self::PROTOCOL, stream_get_wrappers(), true)) {
