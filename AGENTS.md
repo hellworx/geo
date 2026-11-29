@@ -7,6 +7,7 @@
 - Update AGENTS.md with relevant development information
 - Update README.md and other docs when necessary
 - Don't commit anything without human permission
+- Ask human before any significant architectural question
 
 ## Project
 
