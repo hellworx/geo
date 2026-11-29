@@ -20,8 +20,9 @@ The project is a deliberate rewrite of the former `GeoData` library:
 - `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
   updated, and stop after each completed phase for human review.
 
-Current state: Phases 0-7, the review remediation and Phase 8 (docs, examples,
-cleanup) are complete. Next: Phase 9, final acceptance.
+Current state: Phases 0-9 and the review remediation are complete. Final
+acceptance passed; artificial line targets were removed by human decision and
+the commit is intentionally held for review.
 
 ## Target layout
 
