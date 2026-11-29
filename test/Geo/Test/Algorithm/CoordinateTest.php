@@ -42,6 +42,38 @@ final class CoordinateTest extends TestCase
         $this->assertEqualsWithDelta(19.9449799, $position->getLongitude(), 1e-9);
     }
 
+    public function testParsesCompactCommaSeparatedPair(): void
+    {
+        $position = CoordinateParser::parse('50.0646501,19.9449799');
+
+        $this->assertEqualsWithDelta(50.0646501, $position->getLatitude(), 1e-9);
+        $this->assertEqualsWithDelta(19.9449799, $position->getLongitude(), 1e-9);
+    }
+
+    public function testParsesCompactSemicolonSeparatedPair(): void
+    {
+        $position = CoordinateParser::parse('50.0646501;19.9449799');
+
+        $this->assertEqualsWithDelta(50.0646501, $position->getLatitude(), 1e-9);
+        $this->assertEqualsWithDelta(19.9449799, $position->getLongitude(), 1e-9);
+    }
+
+    public function testParsesCompactPairWithHemispheres(): void
+    {
+        $position = CoordinateParser::parse('50.0646501N,19.9449799E');
+
+        $this->assertEqualsWithDelta(50.0646501, $position->getLatitude(), 1e-9);
+        $this->assertEqualsWithDelta(19.9449799, $position->getLongitude(), 1e-9);
+    }
+
+    public function testParsesCompactDmsPair(): void
+    {
+        $position = CoordinateParser::parse('50°3\'52.74"N;19°56\'41.93"E');
+
+        $this->assertEqualsWithDelta(50.06465, $position->getLatitude(), 1e-6);
+        $this->assertEqualsWithDelta(19.94498, $position->getLongitude(), 1e-6);
+    }
+
     public function testParsesSouthWestHemispheres(): void
     {
         $position = CoordinateParser::parse('33.8688S 151.2093W');
@@ -93,6 +125,12 @@ final class CoordinateTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         CoordinateParser::parse('somewhere on earth');
+    }
+
+    public function testRejectsRepeatedSeparators(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        CoordinateParser::parse('50.0646501,,19.9449799');
     }
 
     public function testRejectsMinutesAtSixty(): void

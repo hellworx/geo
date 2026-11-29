@@ -10,9 +10,10 @@ GPX, GeoJSON, KML and KMZ.
 - Bounded-memory streaming for large GPX, GeoJSON, KML and KMZ files
 - No runtime Composer dependencies
 
-> **Status: refactor in progress.** Phases 0-7 are complete: model, GPX,
-> GeoJSON, conversion, KML, KMZ and algorithms. Phase 8 (docs, examples and
-> cleanup) is next. See `temp/Refactor.md` for the phase plan.
+> **Status: refactor in progress.** Phases 0-7 and the review remediation are
+> complete: model, GPX, GeoJSON, conversion, KML, KMZ and algorithms. Phase 8
+> (docs, examples and cleanup) is next. See `temp/Refactor.md` for the phase
+> plan.
 
 ## What it does
 

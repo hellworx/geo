@@ -27,10 +27,25 @@ A `gx:Track` is a line with one timestamp per coordinate, so a GPX track keeps
 its time through KML. A one-coordinate track becomes a `Point`, because GeoJSON
 has no one-position `LineString`.
 
+`gx:Track` cannot express a timestamp gap followed by a later timestamp:
+omitting the gap would shift every later `<when>`. The writer therefore uses
+`gx:Track` only when null times are trailing, which preserves the common
+partially-timed track. An interior gap falls back to a plain `LineString` and
+its `coordTimes` are intentionally lost instead of being written incorrectly.
+Mixed timed/untimed `MultiLineString` parts use `MultiGeometry`, not an invalid
+`gx:MultiTrack`.
+
 When a GPX document is written, each non-empty track segment becomes one
 `Placemark` with `gpxType`, `gpxTrack` and `gpxSegment` in `ExtendedData`.
 Reading it back and passing it to `GPXWriter` merges those placemarks into the
 original track. Route placemarks carry `gpxType = "route"` for the same reason.
+`gpxTrack` is collision-free: the first track may use its name, while duplicate
+names use `track-<index>` so two same-named tracks do not merge on the way back.
+
+Feature IDs must be XML ID values (an NCName string). Numeric IDs and strings
+containing spaces or colons are rejected instead of producing invalid KML.
+Empty `Point`, `LineString` and `Polygon` shapes round-trip; an empty geometry
+is written as an empty KML geometry.
 
 ## Lossiness
 
@@ -70,8 +85,13 @@ It rejects:
 
 - absolute paths, `..` segments, backslashes and `#` in entry names
 - duplicate entries and encrypted entries
+- entries reporting negative sizes, or non-empty entries with zero compressed
+  bytes
 - archives above the entry count, per-entry size, total size or compression
   ratio limits (configurable in the `KMZReader` constructor)
+
+The archive file path itself must not contain `#`, because `zip://` uses that
+character to separate the archive from the entry.
 
 `KMZWriter` stores one `doc.kml` plus explicitly supplied resources:
 

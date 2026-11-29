@@ -41,11 +41,16 @@ final class GeoJSONWriter implements WriterInterface
     /** @var resource|null */
     private $incrementalHandle = null;
     private ?string $incrementalPath = null;
+    private ?string $incrementalTarget = null;
     private bool $incrementalMemory = false;
     private string $incrementalBuffer = '';
     private bool $incrementalFirst = true;
     private bool $incrementalOpen = false;
     private int $incrementalTrackIndex = 0;
+    /** @var array<string, true> */
+    private array $incrementalTrackNames = [];
+    private ?BoundingBox $incrementalBbox = null;
+    private int $incrementalDimensions = 0;
 
     public function writeFile(Document $document, string $path): void
     {
@@ -143,7 +148,13 @@ final class GeoJSONWriter implements WriterInterface
                 $geometry = new GeometryCollection([]);
             }
             $object = $this->geometryToObject($geometry);
-            $this->applyBbox($object, $document->getBoundingBox() ?? $geometry->getBoundingBox());
+            $bbox = $document->getBoundingBox();
+            if ($bbox !== null) {
+                $this->assertBboxDimensions($bbox, $geometry);
+            } else {
+                $bbox = $geometry->getBoundingBox();
+            }
+            $this->applyBbox($object, $bbox);
             $reserved = ['type', 'bbox', $geometry instanceof GeometryCollection ? 'geometries' : 'coordinates'];
             $this->applyForeignMembers($object, $document->getForeignMembers(), $reserved);
         }
@@ -157,15 +168,24 @@ final class GeoJSONWriter implements WriterInterface
     public function start(string $path, ?BoundingBox $bbox = null): void
     {
         $this->assertIncrementalClosed();
-        $handle = @fopen($path, 'wb');
+        // Write a sibling first and rename in end(), so a failure never
+        // truncates or replaces an existing destination.
+        $temporary = $path . '.tmp.' . uniqid('', true);
+        $handle = @fopen($temporary, 'wb');
         if ($handle === false) {
             throw new RuntimeException(sprintf('Unable to write GeoJSON file "%s".', $path));
         }
         $this->incrementalHandle = $handle;
-        $this->incrementalPath = $path;
+        $this->incrementalPath = $temporary;
+        $this->incrementalTarget = $path;
         $this->incrementalMemory = false;
         $this->incrementalBuffer = '';
-        $this->startIncremental($bbox);
+        try {
+            $this->startIncremental($bbox);
+        } catch (\Throwable $exception) {
+            $this->abortIncremental();
+            throw $exception;
+        }
     }
 
     /**
@@ -176,9 +196,22 @@ final class GeoJSONWriter implements WriterInterface
         $this->assertIncrementalClosed();
         $this->incrementalHandle = null;
         $this->incrementalPath = null;
+        $this->incrementalTarget = null;
         $this->incrementalMemory = true;
         $this->incrementalBuffer = '';
-        $this->startIncremental($bbox);
+        try {
+            $this->startIncremental($bbox);
+        } catch (\Throwable $exception) {
+            $this->abortIncremental();
+            throw $exception;
+        }
+    }
+
+    public function __destruct()
+    {
+        if ($this->incrementalTarget !== null) {
+            $this->abortIncremental();
+        }
     }
 
     /**
@@ -191,23 +224,30 @@ final class GeoJSONWriter implements WriterInterface
             throw new RuntimeException('The GeoJSON writer has no open document; call start() first.');
         }
 
-        if ($feature instanceof Track) {
-            $name = $feature->getName();
-            $name = $name !== null && $name !== '' ? $name : 'track-' . $this->incrementalTrackIndex;
-            $this->incrementalTrackIndex++;
-            foreach ($this->trackSegmentObjects($feature, $name) as $object) {
-                $this->appendIncremental($object);
+        try {
+            if ($feature instanceof Track) {
+                $name = $this->allocateTrackName(
+                    $feature->getName(),
+                    $this->incrementalTrackNames,
+                    $this->incrementalTrackIndex
+                );
+                foreach ($this->trackSegmentObjects($feature, $name) as $object) {
+                    $this->appendIncremental($object);
+                }
+
+                return;
             }
 
-            return;
+            $this->appendIncremental($this->featureToObject($feature));
+        } catch (\Throwable $exception) {
+            $this->abortIncremental();
+            throw $exception;
         }
-
-        $this->appendIncremental($this->featureToObject($feature));
     }
 
     /**
-     * Closes an incremental document. Returns the XML for startString(), or
-     * null for start().
+     * Closes an incremental document. Returns the GeoJSON for startString(),
+     * or null for start().
      */
     public function end(): ?string
     {
@@ -215,23 +255,52 @@ final class GeoJSONWriter implements WriterInterface
             throw new RuntimeException('The GeoJSON writer has no open document; call start() first.');
         }
 
-        $this->incrementalOpen = false;
-        $this->appendRaw("]}\n");
+        try {
+            $this->assertIncrementalBbox();
+            $this->incrementalOpen = false;
+            $this->appendRaw("]}\n");
+        } catch (\Throwable $exception) {
+            $this->abortIncremental();
+            throw $exception;
+        }
 
         if ($this->incrementalMemory) {
             $output = $this->incrementalBuffer;
-            $this->incrementalBuffer = '';
+            $this->resetIncrementalState();
 
             return $output;
         }
 
         $handle = $this->incrementalHandle;
+        $temporary = $this->incrementalPath;
+        $target = $this->incrementalTarget;
         $this->incrementalHandle = null;
-        $path = $this->incrementalPath;
         $this->incrementalPath = null;
-        if ($handle === null || $path === null || !@fclose($handle)) {
-            throw new RuntimeException(sprintf('Unable to close GeoJSON file "%s".', (string) $path));
+        $this->incrementalTarget = null;
+        try {
+            if ($handle === null || $temporary === null || $target === null) {
+                throw new RuntimeException('The GeoJSON writer has no open output.');
+            }
+            $closed = @fclose($handle);
+            $handle = null;
+            if (!$closed) {
+                throw new RuntimeException(sprintf('Unable to close GeoJSON file "%s".', $target));
+            }
+            if (!@rename($temporary, $target)) {
+                throw new RuntimeException(sprintf('Unable to replace GeoJSON file "%s".', $target));
+            }
+        } catch (\Throwable $exception) {
+            if ($handle !== null) {
+                @fclose($handle);
+            }
+            if ($temporary !== null && @is_file($temporary)) {
+                @unlink($temporary);
+            }
+            $this->resetIncrementalState();
+            throw $exception;
         }
+
+        $this->resetIncrementalState();
 
         return null;
     }
@@ -323,6 +392,10 @@ final class GeoJSONWriter implements WriterInterface
         if ($feature instanceof Waypoint) {
             $properties = $properties === null ? new \stdClass() : clone $properties;
             $properties->gpxType = 'waypoint';
+            $times = $this->coordTimes([$feature]);
+            if ($times !== null) {
+                $properties->coordTimes = $times;
+            }
         } elseif ($feature instanceof Route) {
             $properties = $properties === null ? new \stdClass() : clone $properties;
             $properties->gpxType = 'route';
@@ -398,29 +471,46 @@ final class GeoJSONWriter implements WriterInterface
      */
     private function trackNames(Document $document): array
     {
-        $counts = [];
-        foreach ($document->getFeatures() as $feature) {
-            if ($feature instanceof Track) {
-                $name = $feature->getName();
-                if ($name !== null && $name !== '') {
-                    $counts[$name] = ($counts[$name] ?? 0) + 1;
-                }
-            }
-        }
-
         $names = [];
+        $used = [];
         $index = 0;
         foreach ($document->getFeatures() as $feature) {
             if ($feature instanceof Track) {
-                $name = $feature->getName();
-                $names[spl_object_id($feature)] = $name !== null && $name !== '' && ($counts[$name] ?? 0) === 1
-                    ? $name
-                    : 'track-' . $index;
-                $index++;
+                $names[spl_object_id($feature)] = $this->allocateTrackName(
+                    $feature->getName(),
+                    $used,
+                    $index
+                );
             }
         }
 
         return $names;
+    }
+
+    /**
+     * Keeps the first non-empty track name, then fills duplicates and generated
+     * key collisions with the next free track-<index>. The same rule is used by
+     * the whole-document and incremental writers so their output always agrees.
+     *
+     * @param array<string, true> $used
+     */
+    private function allocateTrackName(?string $name, array &$used, int &$index): string
+    {
+        if ($name !== null && $name !== '' && !isset($used[$name])) {
+            $used[$name] = true;
+
+            return $name;
+        }
+
+        while (true) {
+            $candidate = 'track-' . $index;
+            $index++;
+            if (!isset($used[$candidate])) {
+                $used[$candidate] = true;
+
+                return $candidate;
+            }
+        }
     }
 
     private function startIncremental(?BoundingBox $bbox): void
@@ -428,6 +518,9 @@ final class GeoJSONWriter implements WriterInterface
         $this->incrementalOpen = true;
         $this->incrementalFirst = true;
         $this->incrementalTrackIndex = 0;
+        $this->incrementalTrackNames = [];
+        $this->incrementalBbox = $bbox;
+        $this->incrementalDimensions = 0;
 
         $head = '{"type":"FeatureCollection"';
         if ($bbox !== null) {
@@ -438,9 +531,109 @@ final class GeoJSONWriter implements WriterInterface
 
     private function appendIncremental(\stdClass $object): void
     {
+        $this->incrementalDimensions = max(
+            $this->incrementalDimensions,
+            $this->objectGeometryDimensions($object)
+        );
         $encoded = $this->encode($object, 'Feature');
         $this->appendRaw(($this->incrementalFirst ? '' : ',') . $encoded);
         $this->incrementalFirst = false;
+    }
+
+    private function assertIncrementalBbox(): void
+    {
+        if (
+            $this->incrementalBbox !== null
+            && $this->incrementalDimensions > 0
+            && $this->incrementalBbox->getDimensions() !== $this->incrementalDimensions
+        ) {
+            throw new InvalidArgumentException(sprintf(
+                'A GeoJSON bbox has %d dimensions but its features have %d.',
+                $this->incrementalBbox->getDimensions(),
+                $this->incrementalDimensions
+            ));
+        }
+    }
+
+    private function objectGeometryDimensions(\stdClass $object): int
+    {
+        $geometry = $object->geometry ?? null;
+        if (!$geometry instanceof \stdClass) {
+            return 0;
+        }
+
+        return $this->geoJSONGeometryDimensions($geometry);
+    }
+
+    private function geoJSONGeometryDimensions(\stdClass $geometry): int
+    {
+        if (($geometry->type ?? null) === 'GeometryCollection') {
+            $dimensions = 0;
+            foreach ($geometry->geometries ?? [] as $child) {
+                if ($child instanceof \stdClass) {
+                    $dimensions = max($dimensions, $this->geoJSONGeometryDimensions($child));
+                }
+            }
+
+            return $dimensions;
+        }
+
+        $coordinates = $geometry->coordinates ?? null;
+        if (!is_array($coordinates)) {
+            return 0;
+        }
+
+        return $this->coordinateDimensions($coordinates);
+    }
+
+    /**
+     * @param array<int, mixed> $coordinates
+     */
+    private function coordinateDimensions(array $coordinates): int
+    {
+        if ($coordinates === []) {
+            return 0;
+        }
+        if (is_int($coordinates[0]) || is_float($coordinates[0])) {
+            return count($coordinates);
+        }
+
+        $dimensions = 0;
+        foreach ($coordinates as $child) {
+            if (is_array($child)) {
+                $dimensions = max($dimensions, $this->coordinateDimensions($child));
+            }
+        }
+
+        return $dimensions;
+    }
+
+    private function abortIncremental(): void
+    {
+        $handle = $this->incrementalHandle;
+        if ($handle !== null) {
+            @fclose($handle);
+        }
+        $temporary = $this->incrementalTarget !== null ? $this->incrementalPath : null;
+        if ($temporary !== null && @is_file($temporary)) {
+            @unlink($temporary);
+        }
+        $this->resetIncrementalState();
+    }
+
+    private function resetIncrementalState(): void
+    {
+        $this->incrementalHandle = null;
+        $this->incrementalPath = null;
+        $this->incrementalTarget = null;
+        $this->incrementalMemory = false;
+        $this->incrementalBuffer = '';
+        $this->incrementalOpen = false;
+        $this->incrementalFirst = true;
+        $this->incrementalTrackIndex = 0;
+        $this->incrementalTrackNames = [];
+        $this->incrementalBbox = null;
+        $this->incrementalDimensions = 0;
     }
 
     private function appendRaw(string $contents): void

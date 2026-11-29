@@ -192,6 +192,43 @@ final class GPSTest extends TestCase
         $this->assertSame('2026-01-04T05:06:07', $timezoneLess->getTime()?->format('Y-m-d\TH:i:s'));
     }
 
+    public function testTimeStringCanBeRepeatedlyUpdatedAndCleared(): void
+    {
+        $point = new Waypoint(new Position(1.0, 2.0));
+        $point->setTimeString('2026-01-02T03:04:05Z');
+        $this->assertSame('2026-01-02T03:04:05', $point->getTime()?->format('Y-m-d\TH:i:s'));
+
+        $point->setTimeString('2026-05-06T07:08:09+02:00');
+        $this->assertSame('2026-05-06T07:08:09+02:00', $point->getTimeString());
+        $this->assertSame(
+            '2026-05-06T05:08:09',
+            $point->getTime()?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s')
+        );
+
+        $point->setTimeString(null);
+        $this->assertNull($point->getTimeString());
+        $this->assertNull($point->getTime());
+    }
+
+    public function testTimeStringValidatesTimezoneBounds(): void
+    {
+        $point = new Waypoint(new Position(1.0, 2.0));
+
+        foreach (['+14:00', '-14:00', '+13:59', '-00:00'] as $timezone) {
+            $point->setTimeString('2026-01-02T03:04:05' . $timezone);
+            $this->assertSame('2026-01-02T03:04:05' . $timezone, $point->getTimeString());
+        }
+
+        foreach (['+14:01', '-14:30', '+15:00', '+13:60', '+99:99'] as $timezone) {
+            try {
+                $point->setTimeString('2026-01-02T03:04:05' . $timezone);
+                $this->fail('the timezone "' . $timezone . '" must be rejected');
+            } catch (InvalidArgumentException $exception) {
+                $this->assertStringContainsString('timezone', $exception->getMessage());
+            }
+        }
+    }
+
     public function testInvalidTimeStringIsRejected(): void
     {
         $point = new Waypoint(new Position(1.0, 2.0));

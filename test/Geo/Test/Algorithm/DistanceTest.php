@@ -5,6 +5,7 @@ namespace Tests\Geo\Algorithm;
 use Geo\Algorithm\Distance;
 use Geo\Exception\ConvergenceException;
 use Geo\Exception\GeoException;
+use Geo\Exception\InvalidArgumentException;
 use Geo\Model\Document;
 use Geo\Model\Feature;
 use Geo\Model\Geometry\LineString;
@@ -59,6 +60,65 @@ final class DistanceTest extends TestCase
     {
         $this->expectException(GeoException::class);
         Distance::between(new Position(0.0, 0.0), new Position(1.0, 1.0), 'flat');
+    }
+
+    /**
+     * @dataProvider invalidRadii
+     */
+    public function testRejectsInvalidHaversineRadius(float $radius): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Distance::haversine(new Position(0.0, 0.0), new Position(1.0, 1.0), $radius);
+    }
+
+    /**
+     * @return iterable<string, array{float}>
+     */
+    public static function invalidRadii(): iterable
+    {
+        yield 'zero' => [0.0];
+        yield 'negative' => [-6371008.8];
+        yield 'nan' => [NAN];
+        yield 'infinity' => [INF];
+        yield 'negative infinity' => [-INF];
+    }
+
+    /**
+     * @dataProvider invalidIterationCounts
+     */
+    public function testRejectsInvalidVincentyIterationCount(int $maxIterations): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Distance::vincenty(new Position(0.0, 0.0), new Position(1.0, 1.0), $maxIterations);
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function invalidIterationCounts(): iterable
+    {
+        yield 'zero' => [0];
+        yield 'negative' => [-1];
+    }
+
+    /**
+     * @dataProvider invalidTolerances
+     */
+    public function testRejectsInvalidVincentyTolerance(float $tolerance): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Distance::vincenty(new Position(0.0, 0.0), new Position(1.0, 1.0), 200, $tolerance);
+    }
+
+    /**
+     * @return iterable<string, array{float}>
+     */
+    public static function invalidTolerances(): iterable
+    {
+        yield 'zero' => [0.0];
+        yield 'negative' => [-1e-12];
+        yield 'nan' => [NAN];
+        yield 'infinity' => [INF];
     }
 
     public function testLineStringLength(): void

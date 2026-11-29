@@ -88,7 +88,10 @@ final class KMLReader implements ReaderInterface
             $metadataTarget = new Document();
             if (!$reader->isEmptyElement) {
                 $rootDepth = $reader->depth;
-                yield from $this->walkContainer($reader, $rootDepth, $metadataTarget, true);
+                $index = 0;
+                foreach ($this->walkContainer($reader, $rootDepth, $metadataTarget, true, $rootDepth) as $feature) {
+                    yield $index++ => $feature;
+                }
             }
             $this->assertDocumentEnd($reader);
         } finally {
@@ -106,7 +109,7 @@ final class KMLReader implements ReaderInterface
         $document->setRootType('FeatureCollection');
         if (!$reader->isEmptyElement) {
             $rootDepth = $reader->depth;
-            foreach ($this->walkContainer($reader, $rootDepth, $document, true) as $feature) {
+            foreach ($this->walkContainer($reader, $rootDepth, $document, true, $rootDepth) as $feature) {
                 $document->addFeature($feature);
             }
         }
@@ -144,7 +147,8 @@ final class KMLReader implements ReaderInterface
         \XMLReader $reader,
         int $depth,
         Document $document,
-        bool $collectMetadata
+        bool $collectMetadata,
+        int $rootDepth
     ): \Generator {
         if ($reader->isEmptyElement) {
             return;
@@ -167,10 +171,16 @@ final class KMLReader implements ReaderInterface
                         yield $this->readPlacemark($reader);
                         break;
                     case 'Document':
-                        yield from $this->walkContainer($reader, $reader->depth, $document, true);
+                        yield from $this->walkContainer(
+                            $reader,
+                            $reader->depth,
+                            $document,
+                            $collectMetadata && $reader->depth === $rootDepth + 1,
+                            $rootDepth
+                        );
                         break;
                     case 'Folder':
-                        yield from $this->walkContainer($reader, $reader->depth, $document, false);
+                        yield from $this->walkContainer($reader, $reader->depth, $document, false, $rootDepth);
                         break;
                     case 'name':
                         if ($collectMetadata) {
@@ -226,6 +236,8 @@ final class KMLReader implements ReaderInterface
         $hasProperties = false;
         /** @var list<Geometry> $geometries */
         $geometries = [];
+        /** @var list<list<string|null>|list<list<string|null>>|null> $geometryTimes */
+        $geometryTimes = [];
         $coordTimes = null;
         $depth = $reader->depth;
 
@@ -284,9 +296,7 @@ final class KMLReader implements ReaderInterface
                             $result = $this->readGeometry($reader);
                             if ($result['geometry'] !== null) {
                                 $geometries[] = $result['geometry'];
-                            }
-                            if ($result['times'] !== null) {
-                                $coordTimes = $result['times'];
+                                $geometryTimes[] = $result['times'];
                             }
                             break;
                         case 'Track':
@@ -294,9 +304,7 @@ final class KMLReader implements ReaderInterface
                             $result = $this->readGeometry($reader);
                             if ($result['geometry'] !== null) {
                                 $geometries[] = $result['geometry'];
-                            }
-                            if ($result['times'] !== null) {
-                                $coordTimes = $result['times'];
+                                $geometryTimes[] = $result['times'];
                             }
                             break;
                         default:
@@ -311,9 +319,7 @@ final class KMLReader implements ReaderInterface
                         $result = $this->readGeometry($reader);
                         if ($result['geometry'] !== null) {
                             $geometries[] = $result['geometry'];
-                        }
-                        if ($result['times'] !== null) {
-                            $coordTimes = $result['times'];
+                            $geometryTimes[] = $result['times'];
                         }
                     } else {
                         $this->skip($reader);
@@ -330,6 +336,16 @@ final class KMLReader implements ReaderInterface
             1 => $geometries[0],
             default => new GeometryCollection($geometries),
         };
+        if (count($geometryTimes) === 1) {
+            $coordTimes = $geometryTimes[0];
+        } elseif (count($geometryTimes) > 1) {
+            foreach ($geometryTimes as $times) {
+                if ($times !== null) {
+                    $coordTimes = $geometryTimes;
+                    break;
+                }
+            }
+        }
         if ($coordTimes !== null) {
             $properties->coordTimes = $coordTimes;
             $hasProperties = true;
@@ -368,7 +384,7 @@ final class KMLReader implements ReaderInterface
             'LineString' => ['geometry' => $this->readLineString($reader), 'times' => null],
             'LinearRing' => ['geometry' => $this->readLinearRing($reader), 'times' => null],
             'Polygon' => ['geometry' => $this->readPolygon($reader), 'times' => null],
-            'MultiGeometry' => ['geometry' => $this->readMultiGeometry($reader), 'times' => null],
+            'MultiGeometry' => $this->readMultiGeometry($reader),
             'Track' => $this->readTrack($reader),
             'MultiTrack' => $this->readMultiTrack($reader),
             default => ['geometry' => null, 'times' => null],
@@ -378,6 +394,9 @@ final class KMLReader implements ReaderInterface
     private function readPoint(\XMLReader $reader): Point
     {
         $positions = $this->readCoordinates($reader);
+        if ($positions === []) {
+            return new Point(null);
+        }
         if (count($positions) !== 1) {
             throw new ParseException('A KML Point needs exactly one coordinate.');
         }
@@ -388,7 +407,7 @@ final class KMLReader implements ReaderInterface
     private function readLineString(\XMLReader $reader): LineString
     {
         $positions = $this->readCoordinates($reader);
-        if (count($positions) < 2) {
+        if (count($positions) === 1) {
             throw new ParseException('A KML LineString needs at least two coordinates.');
         }
 
@@ -433,7 +452,7 @@ final class KMLReader implements ReaderInterface
         }
 
         if ($rings === []) {
-            throw new ParseException('A KML Polygon needs an outer boundary.');
+            return new Polygon([]);
         }
 
         return new Polygon($rings);
@@ -465,9 +484,14 @@ final class KMLReader implements ReaderInterface
         return $ring;
     }
 
-    private function readMultiGeometry(\XMLReader $reader): GeometryCollection
+    /**
+     * @return array{geometry: GeometryCollection, times: list<array<int, mixed>|null>|null}
+     */
+    private function readMultiGeometry(\XMLReader $reader): array
     {
         $geometries = [];
+        $times = [];
+        $hasTimes = false;
         $depth = $reader->depth;
         if (!$reader->isEmptyElement) {
             while ($reader->read()) {
@@ -484,6 +508,8 @@ final class KMLReader implements ReaderInterface
                     $result = $this->readGeometry($reader);
                     if ($result['geometry'] !== null) {
                         $geometries[] = $result['geometry'];
+                        $times[] = $result['times'];
+                        $hasTimes = $hasTimes || $result['times'] !== null;
                     }
                 } elseif (
                     $reader->namespaceURI === self::GX
@@ -492,6 +518,8 @@ final class KMLReader implements ReaderInterface
                     $result = $this->readGeometry($reader);
                     if ($result['geometry'] !== null) {
                         $geometries[] = $result['geometry'];
+                        $times[] = $result['times'];
+                        $hasTimes = $hasTimes || $result['times'] !== null;
                     }
                 } else {
                     $this->skip($reader);
@@ -499,7 +527,10 @@ final class KMLReader implements ReaderInterface
             }
         }
 
-        return new GeometryCollection($geometries);
+        return [
+            'geometry' => new GeometryCollection($geometries),
+            'times' => $hasTimes ? $times : null,
+        ];
     }
 
     /**
@@ -549,6 +580,14 @@ final class KMLReader implements ReaderInterface
             }
         }
 
+        $tracks = array_values(array_filter(
+            $tracks,
+            static fn (array $track): bool => $track['positions'] !== []
+        ));
+        if ($tracks === []) {
+            return ['geometry' => null, 'times' => null];
+        }
+
         $lines = [];
         $times = [];
         $allLines = true;
@@ -557,13 +596,7 @@ final class KMLReader implements ReaderInterface
                 $allLines = false;
             }
             $times[] = $track['times'];
-            if ($track['positions'] !== []) {
-                $lines[] = $track['positions'];
-            }
-        }
-
-        if ($lines === []) {
-            return ['geometry' => null, 'times' => null];
+            $lines[] = $track['positions'];
         }
 
         if ($allLines) {
@@ -577,9 +610,6 @@ final class KMLReader implements ReaderInterface
 
         $geometries = [];
         foreach ($tracks as $track) {
-            if ($track['positions'] === []) {
-                continue;
-            }
             $geometries[] = count($track['positions']) === 1
                 ? new Point($track['positions'][0])
                 : new LineString($track['positions']);
@@ -627,6 +657,10 @@ final class KMLReader implements ReaderInterface
         foreach ($coords as $coord) {
             $values = preg_split('/\s+/', $coord) ?: [];
             $positions[] = new Position(...$this->positionValues($values, 'gx:coord'));
+        }
+
+        if (count($whens) > count($positions)) {
+            throw new ParseException('A KML gx:Track has more when entries than coordinates.');
         }
 
         $times = [];

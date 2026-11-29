@@ -6,8 +6,11 @@ use Geo\Exception\InvalidArgumentException;
 use Geo\Exception\ParseException;
 use Geo\GeoJSON\GeoJSONReader;
 use Geo\GeoJSON\GeoJSONWriter;
+use Geo\GPX\GPXReader;
+use Geo\GPX\GPXWriter;
 use Geo\Model\Document;
 use Geo\Model\Feature;
+use Geo\Model\Geometry\BoundingBox;
 use Geo\Model\Geometry\GeometryCollection;
 use Geo\Model\Geometry\Geometry;
 use Geo\Model\Geometry\LinearRing;
@@ -216,6 +219,17 @@ JSON);
         $decoded = json_decode($this->writer->writeString($document), true, 512, JSON_THROW_ON_ERROR);
         $this->assertSame('Feature', $decoded['type']);
         $this->assertSame(['a' => 1], $decoded['properties']);
+    }
+
+    public function testBareGeometryRootValidatesDocumentBboxDimensions(): void
+    {
+        $document = new Document();
+        $document->setRootType('Geometry');
+        $document->setGeometry(new Point(new Position(1.0, 2.0, 3.0)));
+        $document->setBoundingBox(new BoundingBox([0.0, 0.0, 2.0, 2.0]));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->writer->writeString($document);
     }
 
     public function testWritesNullGeometryAndProperties(): void
@@ -494,6 +508,95 @@ JSON);
         iterator_to_array($this->reader->streamFeatures('/nonexistent/file.geojson'), false);
     }
 
+    public function testStreamRejectsMalformedRootObjects(): void
+    {
+        $cases = [
+            'leading comma' => '{,"type":"FeatureCollection","features":[]}',
+            'double comma' => '{"type":"FeatureCollection",,"features":[]}',
+            'missing comma' => '{"type":"FeatureCollection" "features":[]}',
+            'trailing comma' => '{"type":"FeatureCollection","features":[],}',
+        ];
+
+        foreach ($cases as $name => $json) {
+            $path = $this->writeFixture($json);
+            try {
+                iterator_to_array($this->reader->streamFeatures($path), false);
+                $this->fail($name . ' must be rejected');
+            } catch (ParseException) {
+                $this->addToAssertionCount(1);
+            } finally {
+                unlink($path);
+            }
+        }
+    }
+
+    public function testStreamRejectsMalformedFeatureArrays(): void
+    {
+        $cases = [
+            'leading comma' => '{"type":"FeatureCollection","features":[,]}',
+            'double comma' => '{"type":"FeatureCollection","features":['
+                . '{"type":"Feature","geometry":null,"properties":{}}'
+                . ',,{"type":"Feature","geometry":null,"properties":{}}]}',
+            'missing comma' => '{"type":"FeatureCollection","features":['
+                . '{"type":"Feature","geometry":null,"properties":{}}'
+                . '{"type":"Feature","geometry":null,"properties":{}}]}',
+            'trailing comma' => '{"type":"FeatureCollection","features":['
+                . '{"type":"Feature","geometry":null,"properties":{}},]}',
+        ];
+
+        foreach ($cases as $case => $json) {
+            $path = $this->writeFixture($json);
+            try {
+                iterator_to_array($this->reader->streamFeatures($path), false);
+                $this->fail('the stream must reject a ' . $case);
+            } catch (ParseException) {
+                $this->addToAssertionCount(1);
+            } finally {
+                unlink($path);
+            }
+        }
+    }
+
+    public function testStreamRejectsInvalidSkippedRootValues(): void
+    {
+        $cases = [
+            'invalid primitive' => '{"type":"FeatureCollection","features":[],"generator":tru}',
+            'invalid object' => '{"type":"FeatureCollection","features":[],"meta":{"x":}}',
+        ];
+
+        foreach ($cases as $case => $json) {
+            $path = $this->writeFixture($json);
+            try {
+                iterator_to_array($this->reader->streamFeatures($path), false);
+                $this->fail('the stream must reject an ' . $case);
+            } catch (ParseException) {
+                $this->addToAssertionCount(1);
+            } finally {
+                unlink($path);
+            }
+        }
+    }
+
+    public function testStreamRejectsUnknownRootTypesAndInvalidBareGeometry(): void
+    {
+        $cases = [
+            'unknown type' => '{"type":"Circle","coordinates":[1,2]}',
+            'invalid bare geometry' => '{"type":"Point","coordinates":["x",2]}',
+        ];
+
+        foreach ($cases as $case => $json) {
+            $path = $this->writeFixture($json);
+            try {
+                iterator_to_array($this->reader->streamFeatures($path), false);
+                $this->fail('the stream must reject an ' . $case);
+            } catch (ParseException) {
+                $this->addToAssertionCount(1);
+            } finally {
+                unlink($path);
+            }
+        }
+    }
+
     public function testIncrementalWriterWritesAFile(): void
     {
         $path = tempnam(sys_get_temp_dir(), 'geo-incremental-');
@@ -540,6 +643,146 @@ JSON);
         $this->assertSame('Point', $decoded['features'][3]['geometry']['type']);
     }
 
+    public function testTimedWaypointGetsOneElementCoordTimesAndKeepsTime(): void
+    {
+        $waypoint = $this->waypoint();
+        $waypoint->setTimeString('2026-01-02T03:04:05Z');
+        $document = new Document();
+        $document->addFeature($waypoint);
+
+        $decoded = json_decode($this->writer->writeString($document), true, 512, JSON_THROW_ON_ERROR);
+        $properties = $decoded['features'][0]['properties'];
+
+        $this->assertSame(['2026-01-02T03:04:05Z'], $properties['coordTimes']);
+        $this->assertSame('2026-01-02T03:04:05Z', $properties['time']);
+    }
+
+    public function testDuplicateTrackNamesAreAllocatedConsistently(): void
+    {
+        $document = new Document();
+        $document->addFeature($this->track('Same', 1.0));
+        $document->addFeature($this->track('Same', 5.0));
+
+        $full = $this->writer->writeString($document);
+        $incremental = $this->writeIncremental($document);
+        $this->assertSame($full, $incremental);
+
+        $decoded = json_decode($full, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(
+            ['Same', 'track-0'],
+            array_map(static fn (array $feature): string => $feature['properties']['gpxTrack'], $decoded['features'])
+        );
+        $this->assertSame(
+            ['Same', 'Same'],
+            array_map(static fn (array $feature): string => $feature['properties']['name'], $decoded['features'])
+        );
+    }
+
+    public function testTrackNameAllocationAvoidsLiteralGeneratedNames(): void
+    {
+        $document = new Document();
+        $document->addFeature($this->track('track-0', 1.0));
+        $document->addFeature($this->track(null, 5.0));
+        $document->addFeature($this->track('track-1', 9.0));
+
+        $full = $this->writer->writeString($document);
+        $incremental = $this->writeIncremental($document);
+        $this->assertSame($full, $incremental);
+
+        $decoded = json_decode($full, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(
+            ['track-0', 'track-1', 'track-2'],
+            array_map(static fn (array $feature): string => $feature['properties']['gpxTrack'], $decoded['features'])
+        );
+        $this->assertSame('track-0', $decoded['features'][0]['properties']['name']);
+        $this->assertArrayNotHasKey('name', $decoded['features'][1]['properties']);
+        $this->assertSame('track-1', $decoded['features'][2]['properties']['name']);
+    }
+
+    public function testDuplicateTrackNamesRoundTripToSeparateGpxTracks(): void
+    {
+        $document = new Document();
+        $document->addFeature($this->track('Duplicate', 1.0));
+        $document->addFeature($this->track('Duplicate', 5.0));
+
+        $reloaded = $this->reader->readString($this->writer->writeString($document));
+        $gpx = (new GPXWriter())->writeString($reloaded);
+        $tracks = array_values(array_filter(
+            (new GPXReader())->readString($gpx)->getFeatures(),
+            static fn (object $feature): bool => $feature instanceof Track
+        ));
+
+        $this->assertCount(2, $tracks);
+        $this->assertSame(['Duplicate', 'Duplicate'], array_map(
+            static fn (Track $track): ?string => $track->getName(),
+            $tracks
+        ));
+        $this->assertCount(1, $tracks[0]->getSegments());
+        $this->assertCount(1, $tracks[1]->getSegments());
+    }
+
+    public function testIncrementalFilePreservesDestinationOnFeatureFailure(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'geo-atomic-');
+        $this->assertNotFalse($path);
+        file_put_contents($path, 'original');
+
+        try {
+            $writer = new GeoJSONWriter();
+            $writer->start($path);
+            $writer->writeFeature(new Feature(new Point(new Position(1.0, 2.0))));
+
+            $invalid = new Feature(new Point(new Position(1.0, 2.0, 3.0)));
+            $invalid->setBoundingBox(new BoundingBox([0.0, 0.0, 2.0, 2.0]));
+            try {
+                $writer->writeFeature($invalid);
+                $this->fail('a mid-stream validation failure must be reported');
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+
+            $this->assertSame('original', file_get_contents($path));
+            $this->assertSame([], glob($path . '.tmp.*') ?: []);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testIncrementalFilePreservesDestinationOnBboxFailure(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'geo-atomic-');
+        $this->assertNotFalse($path);
+        file_put_contents($path, 'original');
+
+        try {
+            $writer = new GeoJSONWriter();
+            $writer->start($path, new BoundingBox([0.0, 0.0, 2.0, 2.0]));
+            $writer->writeFeature(new Feature(new Point(new Position(0.5, 0.5, 1.0))));
+
+            try {
+                $writer->end();
+                $this->fail('an incremental bbox dimension mismatch must be reported');
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+
+            $this->assertSame('original', file_get_contents($path));
+            $this->assertSame([], glob($path . '.tmp.*') ?: []);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testIncrementalStringValidatesBboxDimensions(): void
+    {
+        $writer = new GeoJSONWriter();
+        $writer->startString(new BoundingBox([0.0, 0.0, 2.0, 2.0]));
+        $writer->writeFeature(new Feature(new Point(new Position(0.5, 0.5, 1.0))));
+
+        $this->expectException(InvalidArgumentException::class);
+        $writer->end();
+    }
+
     public function testIncrementalWriterMatchesDocumentOutput(): void
     {
         $document = new Document();
@@ -581,6 +824,31 @@ JSON);
     {
         $this->expectException(\Geo\Exception\GeoException::class);
         (new GeoJSONWriter())->writeFeature(new Feature(null, null));
+    }
+
+    private function writeIncremental(Document $document): string
+    {
+        $writer = new GeoJSONWriter();
+        $writer->startString();
+        foreach ($document->getFeatures() as $feature) {
+            $writer->writeFeature($feature);
+        }
+
+        return (string) $writer->end();
+    }
+
+    private function track(?string $name, float $longitude): Track
+    {
+        $track = new Track();
+        if ($name !== null) {
+            $track->setName($name);
+        }
+        $track->addSegment(new TrackSegment([
+            $this->trackPoint($longitude, $longitude, null),
+            $this->trackPoint($longitude + 1.0, $longitude + 1.0, null),
+        ]));
+
+        return $track;
     }
 
     private function waypoint(): Waypoint

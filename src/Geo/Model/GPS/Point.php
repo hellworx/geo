@@ -71,9 +71,7 @@ abstract class Point
     {
         TimeString::assert($timeString);
         $this->timeString = $timeString;
-        if ($timeString !== null && $this->time === null) {
-            $this->time = TimeString::parse($timeString);
-        }
+        $this->time = $timeString === null ? null : TimeString::parse($timeString);
     }
 
     public function getMagneticVariation(): ?float

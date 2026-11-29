@@ -23,7 +23,7 @@ final class CoordinateParser
 
     public static function parse(string $value): Position
     {
-        $pattern = '/^\s*' . self::COMPONENT . '\s*[,;]?\s+' . self::COMPONENT . '\s*$/ui';
+        $pattern = '/^\s*' . self::COMPONENT . '(?:\s*[,;]\s*|\s+)' . self::COMPONENT . '\s*$/ui';
 
         if (preg_match($pattern, $value, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
             throw new InvalidArgumentException(sprintf('Unable to parse coordinate "%s".', $value));

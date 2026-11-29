@@ -208,11 +208,7 @@ final class GPXWriter implements WriterInterface
         if ($this->memory) {
             $output = $writer->outputMemory(true);
         } else {
-            $flushed = (int) $writer->flush();
-            if ($flushed < 0) {
-                $this->writer = null;
-                throw new RuntimeException('Unable to write the GPX document: the output sink failed.');
-            }
+            $writer->flush();
         }
         $this->writer = null;
 
@@ -428,14 +424,26 @@ final class GPXWriter implements WriterInterface
             }
         }
 
+        if ($document->getGeometry() !== null) {
+            $this->mapPlainGeometry(
+                $document->getGeometry(),
+                new \stdClass(),
+                null,
+                0,
+                $waypoints,
+                $routes,
+                $tracks,
+                $trackGroups,
+                $groupOrder
+            );
+        }
+
         foreach ($groupOrder as $key) {
-            $group = $trackGroups[$key];
-            $segments = $group['segments'];
+            $segments = $trackGroups[$key]['segments'];
             ksort($segments);
             foreach ($segments as $segment) {
-                $group['track']->addSegment($segment);
+                $trackGroups[$key]['track']->addSegment($segment);
             }
-            $tracks[] = $group['track'];
         }
 
         foreach ($waypoints as $waypoint) {
@@ -486,26 +494,10 @@ final class GPXWriter implements WriterInterface
         }
         $properties = $feature->getProperties() ?? new \stdClass();
 
-        if ($geometry instanceof GeometryCollection) {
-            foreach ($geometry->getGeometries() as $index => $child) {
-                $this->mapPlainGeometry(
-                    $child,
-                    $properties,
-                    $index,
-                    $waypoints,
-                    $routes,
-                    $tracks,
-                    $trackGroups,
-                    $groupOrder
-                );
-            }
-
-            return;
-        }
-
         $this->mapPlainGeometry(
             $geometry,
             $properties,
+            $this->coordTimesForGeometry($properties, $geometry),
             0,
             $waypoints,
             $routes,
@@ -516,6 +508,7 @@ final class GPXWriter implements WriterInterface
     }
 
     /**
+     * @param list<string|null>|null $times flat times for this geometry
      * @param list<Waypoint> $waypoints
      * @param list<Route> $routes
      * @param list<Track> $tracks
@@ -525,6 +518,7 @@ final class GPXWriter implements WriterInterface
     private function mapPlainGeometry(
         Geometry $geometry,
         \stdClass $properties,
+        ?array $times,
         int $part,
         array &$waypoints,
         array &$routes,
@@ -534,13 +528,36 @@ final class GPXWriter implements WriterInterface
     ): void {
         $type = $this->stringProperty($properties, 'gpxType');
 
+        if ($geometry instanceof GeometryCollection) {
+            $offset = 0;
+            foreach ($geometry->getGeometries() as $index => $child) {
+                $count = $this->geometryPositionCount($child);
+                $childTimes = $times === null ? null : array_slice($times, $offset, $count);
+                $this->mapPlainGeometry(
+                    $child,
+                    $properties,
+                    $childTimes,
+                    $part + $index,
+                    $waypoints,
+                    $routes,
+                    $tracks,
+                    $trackGroups,
+                    $groupOrder
+                );
+                $offset += $count;
+            }
+
+            return;
+        }
+
         if ($geometry instanceof GeometryPoint) {
             $position = $geometry->getPosition();
             if ($position === null) {
                 return;
             }
+            $time = $this->mappedTime($properties, $times, 0);
             if ($type === 'route') {
-                $route = $this->routeFromPositions([$position], [$this->pointTime($properties, 0, $part)]);
+                $route = $this->routeFromPositions([$position], [$time]);
                 $this->applyPathProperties($route, $properties);
                 $routes[] = $route;
 
@@ -550,7 +567,7 @@ final class GPXWriter implements WriterInterface
                 $this->appendTrackSegment(
                     $properties,
                     [$position],
-                    [$this->pointTime($properties, 0, $part)],
+                    [$time],
                     null,
                     $tracks,
                     $trackGroups,
@@ -560,19 +577,20 @@ final class GPXWriter implements WriterInterface
                 return;
             }
 
-            $waypoints[] = $this->waypointFromPosition($position, $properties);
+            $waypoints[] = $this->waypointFromPosition($position, $properties, $time);
 
             return;
         }
 
         if ($geometry instanceof MultiPoint) {
             foreach ($geometry->getPositions() as $index => $position) {
+                $time = $this->mappedTime($properties, $times, $index);
                 if ($type === 'route') {
-                    $route = $this->routeFromPositions([$position], [$this->pointTime($properties, $index)]);
+                    $route = $this->routeFromPositions([$position], [$time]);
                     $this->applyPathProperties($route, $properties);
                     $routes[] = $route;
                 } else {
-                    $waypoints[] = $this->waypointFromPosition($position, $properties, $index);
+                    $waypoints[] = $this->waypointFromPosition($position, $properties, $time);
                 }
             }
 
@@ -580,11 +598,10 @@ final class GPXWriter implements WriterInterface
         }
 
         if ($geometry instanceof LineString) {
+            $positions = $geometry->getPositions();
+            $lineTimes = $times ?? array_fill(0, count($positions), null);
             if ($type === 'route') {
-                $route = $this->routeFromPositions(
-                    $geometry->getPositions(),
-                    $this->coordTimes($properties, count($geometry->getPositions()))
-                );
+                $route = $this->routeFromPositions($positions, $lineTimes);
                 $this->applyPathProperties($route, $properties);
                 $routes[] = $route;
 
@@ -593,8 +610,8 @@ final class GPXWriter implements WriterInterface
 
             $this->appendTrackSegment(
                 $properties,
-                $geometry->getPositions(),
-                $this->coordTimes($properties, count($geometry->getPositions()), $part),
+                $positions,
+                $lineTimes,
                 $part,
                 $tracks,
                 $trackGroups,
@@ -606,15 +623,24 @@ final class GPXWriter implements WriterInterface
 
         if ($geometry instanceof MultiLineString) {
             $lines = $geometry->getLineStrings();
+            $allPositions = [];
+            $allTimes = [];
+            $offset = 0;
+            foreach ($lines as $line) {
+                $linePositions = $line->getPositions();
+                $lineCount = count($linePositions);
+                $allPositions = array_merge($allPositions, $linePositions);
+                $allTimes = array_merge(
+                    $allTimes,
+                    $times === null
+                        ? array_fill(0, $lineCount, null)
+                        : array_slice($times, $offset, $lineCount)
+                );
+                $offset += $lineCount;
+            }
+
             if ($type === 'route') {
-                $positions = [];
-                $times = [];
-                foreach ($lines as $line) {
-                    $linePositions = $line->getPositions();
-                    $positions = array_merge($positions, $linePositions);
-                    $times = array_merge($times, $this->coordTimes($properties, count($linePositions)));
-                }
-                $route = $this->routeFromPositions($positions, $times);
+                $route = $this->routeFromPositions($allPositions, $allTimes);
                 $this->applyPathProperties($route, $properties);
                 $routes[] = $route;
 
@@ -625,17 +651,20 @@ final class GPXWriter implements WriterInterface
             $track = null;
             foreach ($lines as $index => $line) {
                 $positions = $line->getPositions();
+                $lineCount = count($positions);
                 $track = $this->appendTrackSegment(
                     $properties,
                     $positions,
-                    $this->coordTimes($properties, count($positions), $index, $offset),
+                    $times === null
+                        ? array_fill(0, $lineCount, null)
+                        : array_slice($times, $offset, $lineCount),
                     $part + $index,
                     $tracks,
                     $trackGroups,
                     $groupOrder,
                     $track
                 );
-                $offset += count($positions);
+                $offset += $lineCount;
             }
 
             return;
@@ -645,6 +674,18 @@ final class GPXWriter implements WriterInterface
         if ($geometry instanceof Polygon || $geometry instanceof MultiPolygon) {
             return;
         }
+    }
+
+    /**
+     * @param list<string|null>|null $times
+     */
+    private function mappedTime(\stdClass $properties, ?array $times, int $index): ?string
+    {
+        if ($times !== null) {
+            return $times[$index] ?? null;
+        }
+
+        return $this->stringProperty($properties, 'time');
     }
 
     /**
@@ -666,11 +707,10 @@ final class GPXWriter implements WriterInterface
         return $route;
     }
 
-    private function waypointFromPosition(Position $position, \stdClass $properties, int $timeIndex = 0): Waypoint
+    private function waypointFromPosition(Position $position, \stdClass $properties, ?string $time): Waypoint
     {
         $waypoint = new Waypoint($position);
         $this->applyPointProperties($waypoint, $properties);
-        $time = $this->pointTime($properties, $timeIndex);
         if ($time !== null) {
             $waypoint->setTimeString($time);
         }
@@ -728,6 +768,7 @@ final class GPXWriter implements WriterInterface
             }
             $trackGroups[$groupName] = ['track' => $track, 'segments' => []];
             $groupOrder[] = $groupName;
+            $tracks[] = $track;
         }
 
         $index = $this->integerProperty($properties, 'gpxSegment') ?? $part ?? 0;
@@ -813,32 +854,114 @@ final class GPXWriter implements WriterInterface
         }
     }
 
-    private function pointTime(\stdClass $properties, int $index, ?int $line = null): ?string
-    {
-        $times = $this->coordTimes($properties, $index + 1, $line);
-
-        return $times[$index] ?? $this->stringProperty($properties, 'time');
-    }
-
     /**
-     * @return list<string|null>
+     * @return list<string|null>|null
      */
-    private function coordTimes(\stdClass $properties, int $expected, ?int $line = null, int $offset = 0): array
+    private function coordTimesForGeometry(\stdClass $properties, Geometry $geometry): ?array
     {
         if (!property_exists($properties, 'coordTimes')) {
-            return array_fill(0, $expected, null);
+            return null;
         }
         $value = $properties->coordTimes;
         if (!is_array($value)) {
             throw new InvalidArgumentException('GeoJSON coordTimes must be an array.');
         }
 
-        if ($line !== null && $value !== [] && is_array($value[0])) {
-            $value = $value[$line] ?? [];
-        } elseif ($line !== null && count($value) !== $expected) {
-            $value = array_slice($value, $offset, $expected);
+        return $this->flattenCoordTimes($value, $geometry);
+    }
+
+    /**
+     * @param array<int|string, mixed> $value
+     * @return list<string|null>
+     */
+    private function flattenCoordTimes(array $value, Geometry $geometry): array
+    {
+        $expected = $this->geometryPositionCount($geometry);
+        $nested = $this->isNestedCoordTimes($value);
+
+        if ($geometry instanceof GeometryCollection) {
+            $children = $geometry->getGeometries();
+            if ($nested) {
+                if (count($value) !== count($children)) {
+                    throw new InvalidArgumentException(sprintf(
+                        'GeoJSON coordTimes has %d entries but the geometry has %d parts.',
+                        count($value),
+                        count($children)
+                    ));
+                }
+                $times = [];
+                foreach ($children as $index => $child) {
+                    $childValue = $value[$index] ?? null;
+                    if ($childValue !== null && !is_array($childValue)) {
+                        throw new InvalidArgumentException(
+                            'GeoJSON nested coordTimes entries must be arrays or null.'
+                        );
+                    }
+                    $times = array_merge(
+                        $times,
+                        $childValue === null
+                            ? array_fill(0, $this->geometryPositionCount($child), null)
+                            : $this->flattenCoordTimes($childValue, $child)
+                    );
+                }
+
+                return $times;
+            }
+
+            $this->assertCoordTimeCount($value, $expected);
+            $times = [];
+            $offset = 0;
+            foreach ($children as $child) {
+                $count = $this->geometryPositionCount($child);
+                $times = array_merge($times, array_slice($value, $offset, $count));
+                $offset += $count;
+            }
+
+            return $this->validatedTimes($times);
         }
 
+        if ($geometry instanceof MultiLineString) {
+            $lines = $geometry->getLineStrings();
+            if ($nested) {
+                if (count($value) !== count($lines)) {
+                    throw new InvalidArgumentException(sprintf(
+                        'GeoJSON coordTimes has %d entries but the geometry has %d lines.',
+                        count($value),
+                        count($lines)
+                    ));
+                }
+                $times = [];
+                foreach ($lines as $index => $line) {
+                    $lineValue = $value[$index] ?? null;
+                    if ($lineValue !== null && !is_array($lineValue)) {
+                        throw new InvalidArgumentException(
+                            'GeoJSON nested coordTimes entries must be arrays or null.'
+                        );
+                    }
+                    $times = array_merge(
+                        $times,
+                        $lineValue === null
+                            ? array_fill(0, count($line->getPositions()), null)
+                            : $this->flattenCoordTimes($lineValue, $line)
+                    );
+                }
+
+                return $times;
+            }
+        } elseif ($nested) {
+            throw new InvalidArgumentException('GeoJSON coordTimes is nested for a single-part geometry.');
+        }
+
+        $this->assertCoordTimeCount($value, $expected);
+
+        return $this->validatedTimes(array_values($value));
+    }
+
+    /**
+     * @param array<int|string, mixed> $value
+     */
+    private function assertCoordTimeCount(array $value, int $expected): void
+    {
         if (count($value) !== $expected) {
             throw new InvalidArgumentException(sprintf(
                 'GeoJSON coordTimes has %d entries but the geometry has %d positions.',
@@ -846,7 +969,31 @@ final class GPXWriter implements WriterInterface
                 $expected
             ));
         }
+    }
 
+    /**
+     * @param array<int|string, mixed> $value
+     */
+    private function isNestedCoordTimes(array $value): bool
+    {
+        foreach ($value as $entry) {
+            if (is_array($entry)) {
+                return true;
+            }
+            if ($entry !== null) {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<int|string, mixed> $value
+     * @return list<string|null>
+     */
+    private function validatedTimes(array $value): array
+    {
         $times = [];
         foreach ($value as $time) {
             if ($time !== null && !is_string($time)) {
@@ -856,6 +1003,34 @@ final class GPXWriter implements WriterInterface
         }
 
         return $times;
+    }
+
+    private function geometryPositionCount(Geometry $geometry): int
+    {
+        if ($geometry instanceof GeometryPoint) {
+            return $geometry->getPosition() === null ? 0 : 1;
+        }
+        if ($geometry instanceof MultiPoint || $geometry instanceof LineString) {
+            return count($geometry->getPositions());
+        }
+        if ($geometry instanceof MultiLineString) {
+            $count = 0;
+            foreach ($geometry->getLineStrings() as $line) {
+                $count += count($line->getPositions());
+            }
+
+            return $count;
+        }
+        if ($geometry instanceof GeometryCollection) {
+            $count = 0;
+            foreach ($geometry->getGeometries() as $child) {
+                $count += $this->geometryPositionCount($child);
+            }
+
+            return $count;
+        }
+
+        return 0;
     }
 
     private function stringProperty(\stdClass $properties, string $name): ?string

@@ -126,8 +126,17 @@ final class KMZReader implements ReaderInterface
 
             $size = (int) $stat['size'];
             $compressed = (int) $stat['comp_size'];
+            if ($size < 0 || $compressed < 0) {
+                throw new ParseException(sprintf('The KMZ entry "%s" has a negative size.', $name));
+            }
             if ($size > $this->maxEntryBytes) {
                 throw new ParseException(sprintf('The KMZ entry "%s" is too large.', $name));
+            }
+            if ($size > 0 && $compressed === 0) {
+                throw new ParseException(sprintf(
+                    'The KMZ entry "%s" has an empty compressed size.',
+                    $name
+                ));
             }
             $total += $size;
             if ($total > $this->maxTotalBytes) {
@@ -192,6 +201,12 @@ final class KMZReader implements ReaderInterface
         $absolute = realpath($path);
         if ($absolute === false) {
             throw new ParseException(sprintf('Unable to resolve KMZ file "%s".', $path));
+        }
+        if (str_contains($absolute, '#')) {
+            throw new ParseException(sprintf(
+                'KMZ file path "%s" contains "#", which the zip:// wrapper cannot address.',
+                $path
+            ));
         }
 
         return 'zip://' . $absolute . '#' . $entry;

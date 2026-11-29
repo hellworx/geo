@@ -12,6 +12,7 @@ use Geo\Model\Feature;
 use Geo\Model\Geometry\GeometryCollection;
 use Geo\Model\Geometry\LineString;
 use Geo\Model\Geometry\MultiLineString;
+use Geo\Model\Geometry\MultiPoint;
 use Geo\Model\Geometry\Point;
 use Geo\Model\Geometry\Polygon;
 use Geo\Model\Geometry\LinearRing;
@@ -200,6 +201,141 @@ final class GPXGeoJSONTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         (new GPXWriter())->writeString($document);
+    }
+
+    public function testBareGeoJsonGeometryRootMapsToGpx(): void
+    {
+        $document = (new GeoJSONReader())->readString('{"type":"Point","coordinates":[1,2,3]}');
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+        $waypoints = $this->features($converted, Waypoint::class);
+
+        $this->assertCount(1, $waypoints);
+        $this->assertSame(1.0, $waypoints[0]->getPosition()->getLongitude());
+        $this->assertSame(3.0, $waypoints[0]->getPosition()->getAltitude());
+    }
+
+    public function testNestedGeometryCollectionsAreMappedRecursively(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(new GeometryCollection([
+            new Point(new Position(1.0, 2.0)),
+            new GeometryCollection([
+                new LineString([new Position(3.0, 4.0), new Position(5.0, 6.0)]),
+            ]),
+        ])));
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+
+        $this->assertCount(1, $this->features($converted, Waypoint::class));
+        $tracks = $this->features($converted, Track::class);
+        $this->assertCount(1, $tracks);
+        $this->assertCount(2, $tracks[0]->getSegments()[0]->getPoints());
+    }
+
+    public function testMultiPointImportsFlatCoordTimesPerPoint(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new MultiPoint([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+            (object) ['coordTimes' => ['2026-01-03T00:00:00Z', '2026-01-03T00:01:00Z']]
+        ));
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+        $waypoints = $this->features($converted, Waypoint::class);
+
+        $this->assertCount(2, $waypoints);
+        $this->assertSame('2026-01-03T00:00:00Z', $waypoints[0]->getTimeString());
+        $this->assertSame('2026-01-03T00:01:00Z', $waypoints[1]->getTimeString());
+    }
+
+    public function testRouteMultiLineImportsFlatCoordTimes(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new MultiLineString([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new LineString([new Position(5.0, 6.0), new Position(7.0, 8.0)]),
+            ]),
+            (object) [
+                'gpxType' => 'route',
+                'coordTimes' => [
+                    '2026-01-03T00:00:00Z',
+                    '2026-01-03T00:01:00Z',
+                    '2026-01-03T00:02:00Z',
+                    '2026-01-03T00:03:00Z',
+                ],
+            ]
+        ));
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+        $routes = $this->features($converted, Route::class);
+
+        $this->assertCount(1, $routes);
+        $this->assertCount(4, $routes[0]->getPoints());
+        $this->assertSame('2026-01-03T00:02:00Z', $routes[0]->getPoints()[2]->getTimeString());
+    }
+
+    public function testGeometryCollectionFlatCoordTimesUseACumulativeOffset(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new GeometryCollection([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new LineString([new Position(5.0, 6.0), new Position(7.0, 8.0)]),
+            ]),
+            (object) ['coordTimes' => [
+                '2026-01-03T00:00:00Z',
+                '2026-01-03T00:01:00Z',
+                '2026-01-03T00:02:00Z',
+                '2026-01-03T00:03:00Z',
+            ]]
+        ));
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+        $tracks = $this->features($converted, Track::class);
+
+        $this->assertCount(2, $tracks);
+        $this->assertSame('2026-01-03T00:02:00Z', $tracks[1]->getSegments()[0]->getPoints()[0]->getTimeString());
+    }
+
+    public function testGroupedTracksKeepTheirFirstEncounteredOrder(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+            (object) ['name' => 'A']
+        ));
+        $document->addFeature(new Feature(
+            new LineString([new Position(5.0, 6.0), new Position(7.0, 8.0)]),
+            (object) ['name' => 'B', 'gpxTrack' => 'B', 'gpxSegment' => 0]
+        ));
+        $document->addFeature(new Feature(
+            new LineString([new Position(9.0, 10.0), new Position(11.0, 12.0)]),
+            (object) ['name' => 'C']
+        ));
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+        $names = array_map(
+            static fn (Track $track): ?string => $track->getName(),
+            $this->features($converted, Track::class)
+        );
+
+        $this->assertSame(['A', 'B', 'C'], $names);
+    }
+
+    public function testExplicitNullCoordTimesDoesNotFallBackToFeatureTime(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new Point(new Position(1.0, 2.0)),
+            (object) ['time' => '2026-01-03T00:00:00Z', 'coordTimes' => [null]]
+        ));
+
+        $converted = (new GPXReader())->readString((new GPXWriter())->writeString($document));
+        $waypoints = $this->features($converted, Waypoint::class);
+
+        $this->assertNull($waypoints[0]->getTimeString());
     }
 
     /**

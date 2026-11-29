@@ -12,6 +12,7 @@ use Geo\Model\Feature;
 use Geo\Model\Geometry\LineString;
 use Geo\Model\Geometry\Point;
 use Geo\Model\Geometry\Position;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class KMZTest extends TestCase
@@ -66,29 +67,41 @@ final class KMZTest extends TestCase
         }
     }
 
-    public function testChoosesDocKmlThenRootThenNested(): void
+    public function testChoosesDocKmlOverOtherRootEntries(): void
     {
-        $docKml = $this->kml('Doc');
-        $root = $this->kml('Root');
-        $nested = $this->kml('Nested');
+        $path = $this->archive([
+            'b.kml' => $this->kml('Root B'),
+            'a.kml' => $this->kml('Root A'),
+            'doc.kml' => $this->kml('Doc'),
+        ]);
 
-        $path = $this->archive(['b.kml' => $root, 'a.kml' => $root, 'doc.kml' => $docKml]);
         try {
             $this->assertSame('Doc', (new KMZReader())->readFile($path)->getFeatures()[0]->getProperty('name'));
         } finally {
             @unlink($path);
         }
+    }
 
-        $path = $this->archive(['b.kml' => $root, 'a.kml' => $root]);
+    public function testChoosesFirstSortedRootKml(): void
+    {
+        $path = $this->archive(['b.kml' => $this->kml('Root B'), 'a.kml' => $this->kml('Root A')]);
+
         try {
-            $this->assertSame('Root', (new KMZReader())->readFile($path)->getFeatures()[0]->getProperty('name'));
+            $this->assertSame('Root A', (new KMZReader())->readFile($path)->getFeatures()[0]->getProperty('name'));
         } finally {
             @unlink($path);
         }
+    }
 
-        $path = $this->archive(['nested/z.kml' => $nested, 'other/y.kml' => $nested]);
+    public function testChoosesFirstSortedNestedKml(): void
+    {
+        $path = $this->archive([
+            'nested/z.kml' => $this->kml('Nested Z'),
+            'other/y.kml' => $this->kml('Nested Y'),
+        ]);
+
         try {
-            $this->assertSame('Nested', (new KMZReader())->readFile($path)->getFeatures()[0]->getProperty('name'));
+            $this->assertSame('Nested Z', (new KMZReader())->readFile($path)->getFeatures()[0]->getProperty('name'));
         } finally {
             @unlink($path);
         }
@@ -139,7 +152,7 @@ final class KMZTest extends TestCase
         }
     }
 
-    public function testRejectsMissingKmlAndGarbageInput(): void
+    public function testRejectsArchiveWithoutKml(): void
     {
         $path = $this->archive(['readme.txt' => 'nothing']);
         try {
@@ -148,35 +161,109 @@ final class KMZTest extends TestCase
         } finally {
             @unlink($path);
         }
+    }
 
+    public function testRejectsGarbageInput(): void
+    {
         $this->expectException(ParseException::class);
         (new KMZReader())->readString('not a zip archive');
     }
 
-    public function testEntryCountEntrySizeAndCompressionRatioLimits(): void
+    /**
+     * @param array<string, string> $entries
+     */
+    #[DataProvider('limitedArchives')]
+    public function testRejectsArchivesOverLimits(
+        array $entries,
+        int $maxEntries,
+        int $maxEntryBytes,
+        int $maxTotalBytes
+    ): void {
+        $path = $this->archive($entries);
+        try {
+            $this->expectException(ParseException::class);
+            (new KMZReader($maxEntries, $maxEntryBytes, $maxTotalBytes))->readFile($path);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, int, int, int}>
+     */
+    public static function limitedArchives(): array
     {
-        $path = $this->archive(['doc.kml' => $this->kml('Doc'), 'a.txt' => 'a']);
-        try {
-            $this->expectException(ParseException::class);
-            (new KMZReader(1))->readFile($path);
-        } finally {
-            @unlink($path);
-        }
+        $kml = '<kml xmlns="' . KMLReader::NS . '"><Document><Placemark><name>Doc</name>'
+            . '<Point><coordinates>1,2</coordinates></Point></Placemark></Document></kml>';
 
-        $path = $this->archive(['doc.kml' => $this->kml('Doc')]);
-        try {
-            $this->expectException(ParseException::class);
-            (new KMZReader(100, 10))->readFile($path);
-        } finally {
-            @unlink($path);
-        }
+        return [
+            'entry count' => [['doc.kml' => $kml, 'a.txt' => 'a'], 1, 1000000, 1000000],
+            'entry size' => [['doc.kml' => $kml], 100, 10, 1000000],
+            'total size' => [['doc.kml' => $kml, 'a.txt' => 'a'], 100, 1000000, 10],
+        ];
+    }
 
-        $path = $this->archive(['doc.kml' => $this->kml('Doc')]);
+    public function testRejectsCompressionRatioOverLimit(): void
+    {
+        $path = $this->rawArchive([[
+            'name' => 'doc.kml',
+            'data' => '',
+            'size' => 1000,
+            'compressed' => 1,
+        ]]);
+
         try {
             $this->expectException(ParseException::class);
             (new KMZReader(100, 1000000, 1000000, 1))->readFile($path);
         } finally {
             @unlink($path);
+        }
+    }
+
+    public function testRejectsDuplicateEntries(): void
+    {
+        $path = $this->rawArchive([
+            ['name' => 'doc.kml', 'data' => $this->kml('One')],
+            ['name' => 'doc.kml', 'data' => $this->kml('Two')],
+        ]);
+
+        try {
+            $this->expectException(ParseException::class);
+            (new KMZReader())->readFile($path);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testRejectsNonEmptyEntryWithZeroCompressedSize(): void
+    {
+        $path = $this->rawArchive([[
+            'name' => 'doc.kml',
+            'data' => $this->kml('Doc'),
+            'compressed' => 0,
+        ]]);
+
+        try {
+            $this->expectException(ParseException::class);
+            (new KMZReader())->readFile($path);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testRejectsArchivePathContainingHash(): void
+    {
+        $directory = sys_get_temp_dir() . '/geo-kmz-hash-' . uniqid('', true);
+        $this->assertTrue(mkdir($directory));
+        $path = $directory . '/doc#1.kmz';
+
+        try {
+            (new KMZWriter())->writeFile($this->document(), $path);
+            $this->expectException(ParseException::class);
+            (new KMZReader())->readFile($path);
+        } finally {
+            @unlink($path);
+            @rmdir($directory);
         }
     }
 
@@ -246,6 +333,77 @@ final class KMZTest extends TestCase
     {
         return '<kml xmlns="' . KMLReader::NS . '"><Document><Placemark><name>' . $name
             . '</name><Point><coordinates>1,2</coordinates></Point></Placemark></Document></kml>';
+    }
+
+    /**
+     * Builds a stored ZIP file directly so tests can create entries that
+     * ZipArchive itself would normalise (duplicates, bogus sizes).
+     *
+     * @param list<array{name: string, data: string, size?: int, compressed?: int}> $entries
+     */
+    private function rawArchive(array $entries): string
+    {
+        $local = '';
+        $central = '';
+        foreach ($entries as $entry) {
+            $name = $entry['name'];
+            $data = $entry['data'];
+            $size = $entry['size'] ?? strlen($data);
+            $compressed = $entry['compressed'] ?? strlen($data);
+            $crc = crc32($data);
+            $offset = strlen($local);
+
+            $local .= pack(
+                'VvvvvvVVVvv',
+                0x04034b50,
+                20,
+                0,
+                0,
+                0,
+                0,
+                $crc,
+                $compressed,
+                $size,
+                strlen($name),
+                0
+            ) . $name . $data;
+            $central .= pack(
+                'VvvvvvvVVVvvvvvVV',
+                0x02014b50,
+                20,
+                20,
+                0,
+                0,
+                0,
+                0,
+                $crc,
+                $compressed,
+                $size,
+                strlen($name),
+                0,
+                0,
+                0,
+                0,
+                0,
+                $offset
+            ) . $name;
+        }
+
+        $eocd = pack(
+            'VvvvvVVv',
+            0x06054b50,
+            0,
+            0,
+            count($entries),
+            count($entries),
+            strlen($central),
+            strlen($local),
+            0
+        );
+        $path = $this->temporaryPath();
+        file_put_contents($path, $local . $central . $eocd);
+
+        return $path;
     }
 
     /**

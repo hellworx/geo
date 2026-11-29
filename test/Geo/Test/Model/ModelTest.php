@@ -150,9 +150,72 @@ final class ModelTest extends TestCase
         }
     }
 
+    public function testMetadataTimeStringRequiresUppercaseAndValidTimezone(): void
+    {
+        $metadata = new Metadata();
+
+        foreach ([
+            '2026-01-02T03:04:05',
+            '2026-01-02T03:04:05Z',
+            '2026-01-02T03:04:05+14:00',
+            '2026-01-02T03:04:05-14:00',
+            '2026-01-02T03:04:05+13:59',
+            '2026-01-02T03:04:05-00:00',
+            '2026-01-02T03:04:05.123456+14:00',
+        ] as $value) {
+            $metadata->setTimeString($value);
+            $this->assertSame($value, $metadata->getTimeString());
+        }
+
+        foreach ([
+            '2026-01-02t03:04:05Z',
+            '2026-01-02T03:04:05z',
+            '2026-01-02T03:04:05+14:01',
+            '2026-01-02T03:04:05-14:30',
+            '2026-01-02T03:04:05+15:00',
+            '2026-01-02T03:04:05+13:60',
+            '2026-01-02T03:04:05+99:99',
+        ] as $value) {
+            $this->assertInvalid(fn () => $metadata->setTimeString($value), 'time string');
+        }
+    }
+
+    public function testMetadataTimeStringCanBeRepeatedlyUpdatedAndCleared(): void
+    {
+        $metadata = new Metadata();
+        $metadata->setTimeString('2026-01-02T03:04:05Z');
+        $this->assertSame('2026-01-02T03:04:05', $metadata->getTime()?->format('Y-m-d\TH:i:s'));
+
+        $metadata->setTimeString('2026-05-06T07:08:09+02:00');
+        $this->assertSame('2026-05-06T07:08:09+02:00', $metadata->getTimeString());
+        $this->assertSame(
+            '2026-05-06T05:08:09',
+            $metadata->getTime()?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s')
+        );
+
+        $metadata->setTimeString(null);
+        $this->assertNull($metadata->getTimeString());
+        $this->assertNull($metadata->getTime());
+    }
+
     public function testCopyrightRejectsInvalidYear(): void
     {
         $this->assertInvalid(fn () => new Copyright('Jane', '26'), 'gYear');
+    }
+
+    public function testCopyrightAcceptsValidYearTimezones(): void
+    {
+        foreach (['2026', '2026Z', '2026+14:00', '2026-14:00', '2026-05:30', '2026+13:59'] as $year) {
+            $copyright = new Copyright('Jane', $year);
+            $this->assertSame($year, $copyright->getYear());
+        }
+    }
+
+    public function testCopyrightRejectsOutOfRangeYearTimezones(): void
+    {
+        foreach (['2026+14:01', '2026-14:30', '2026+15:00', '2026+13:60', '2026+99:99'] as $year) {
+            $this->assertInvalid(fn () => new Copyright('Jane', $year), 'gYear');
+        }
     }
 
     public function testBoundsValidateOrderingAndRanges(): void

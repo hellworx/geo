@@ -88,6 +88,38 @@ final class SimplifyTest extends TestCase
         $this->assertCount(2, Simplify::positions($positions, 10.0));
     }
 
+    public function testNorthPoleOnTheMinorArcIsSimplified(): void
+    {
+        // The endpoints are almost antipodal and almost on the equator, so the
+        // minor arc runs over the North Pole rather than around the equator.
+        $positions = [
+            new Position(0.0, 0.0),
+            new Position(0.0, 90.0),
+            new Position(180.0, 1e-8),
+        ];
+
+        $this->assertSame([0, 2], Simplify::indices($positions, 1.0));
+    }
+
+    public function testExactlyAntipodalEndpointsFallBackToTheNearerEndpoint(): void
+    {
+        $far = [
+            new Position(0.0, 0.0),
+            new Position(90.0, 0.0),
+            new Position(180.0, 0.0),
+        ];
+        $near = [
+            new Position(0.0, 0.0),
+            new Position(0.0001, 0.0),
+            new Position(180.0, 0.0),
+        ];
+
+        // No unique arc exists, so the middle point is measured to the nearer
+        // endpoint: 10,000 km keeps it, 11 m does not.
+        $this->assertSame([0, 1, 2], Simplify::indices($far, 10.0));
+        $this->assertSame([0, 2], Simplify::indices($near, 1000.0));
+    }
+
     public function testIndicesSelectOriginalPositions(): void
     {
         $positions = [

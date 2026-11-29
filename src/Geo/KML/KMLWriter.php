@@ -5,6 +5,7 @@ namespace Geo\KML;
 use Geo\Exception\InvalidArgumentException;
 use Geo\Exception\RuntimeException;
 use Geo\Model\Document;
+use Geo\Model\Feature;
 use Geo\Model\FeatureInterface;
 use Geo\Model\Geometry\Geometry;
 use Geo\Model\Geometry\GeometryCollection;
@@ -43,7 +44,9 @@ final class KMLWriter implements WriterInterface
             }
             $writer->setIndent(true);
             $writer->setIndentString('  ');
-            $this->writeDocument($writer, $document);
+            if (!$this->writeDocument($writer, $document)) {
+                throw new RuntimeException(sprintf('Unable to finish KML file "%s".', $path));
+            }
             $writer->flush();
             if (!@rename($temporary, $path)) {
                 throw new RuntimeException(sprintf('Unable to replace KML file "%s".', $path));
@@ -62,12 +65,14 @@ final class KMLWriter implements WriterInterface
         $writer->openMemory();
         $writer->setIndent(true);
         $writer->setIndentString('  ');
-        $this->writeDocument($writer, $document);
+        if (!$this->writeDocument($writer, $document)) {
+            throw new RuntimeException('Unable to finish the KML document.');
+        }
 
         return (string) $writer->outputMemory(true);
     }
 
-    private function writeDocument(\XMLWriter $writer, Document $document): void
+    private function writeDocument(\XMLWriter $writer, Document $document): bool
     {
         $writer->startDocument('1.0', 'UTF-8');
         $writer->startElement('kml');
@@ -81,15 +86,17 @@ final class KMLWriter implements WriterInterface
             $this->writeText($writer, 'description', $metadata->getDescription());
         }
 
+        $trackNames = $this->trackNames($document);
         foreach ($document->getFeatures() as $feature) {
             if ($feature instanceof Track) {
+                $trackName = $trackNames[spl_object_id($feature)] ?? null;
                 $segmentIndex = 0;
                 foreach ($feature->getSegments() as $segment) {
                     if ($segment->getPoints() === []) {
                         $segmentIndex++;
                         continue;
                     }
-                    $this->writePlacemark($writer, $feature, $segment, $segmentIndex);
+                    $this->writePlacemark($writer, $feature, $segment, $segmentIndex, $trackName);
                     $segmentIndex++;
                 }
                 continue;
@@ -97,33 +104,41 @@ final class KMLWriter implements WriterInterface
             $this->writePlacemark($writer, $feature);
         }
 
+        $geometry = $document->getGeometry();
+        if ($geometry !== null) {
+            $this->writePlacemark($writer, new Feature($geometry));
+        }
+
         $writer->endElement();
         $writer->endElement();
-        $writer->endDocument();
+
+        return $writer->endDocument();
     }
 
     private function writePlacemark(
         \XMLWriter $writer,
         FeatureInterface $feature,
         ?TrackSegment $segment = null,
-        int $segmentIndex = 0
+        int $segmentIndex = 0,
+        ?string $trackName = null
     ): void {
         $properties = clone ($feature->getProperties() ?? new \stdClass());
         if ($feature instanceof Track) {
             $properties->gpxType = 'track';
-            $name = $feature->getName();
-            $properties->gpxTrack = $name !== null && $name !== ''
-                ? $name
-                : 'track-' . spl_object_id($feature);
+            $properties->gpxTrack = $trackName ?? 'track-' . spl_object_id($feature);
             $properties->gpxSegment = $segmentIndex;
         } elseif ($feature instanceof Route) {
             $properties->gpxType = 'route';
         }
         $writer->startElement('Placemark');
 
-        if ($feature->hasId() && (is_string($feature->getId()) || is_int($feature->getId()))) {
-            $id = (string) $feature->getId();
-            $this->assertValidString($id, 'Placemark id');
+        if ($feature->hasId()) {
+            $id = $feature->getId();
+            if (!is_string($id) && !is_int($id)) {
+                throw new InvalidArgumentException('A KML Placemark id must be a string or integer.');
+            }
+            $id = (string) $id;
+            $this->assertValidId($id);
             $writer->writeAttribute('id', $id);
         }
 
@@ -154,7 +169,7 @@ final class KMLWriter implements WriterInterface
             $hasTime = $hasTime || $time !== null;
         }
 
-        if ($hasTime) {
+        if ($hasTime && $this->isSafeTimes($times, count($positions))) {
             $this->writeGxTrack($writer, $positions, $times);
         } elseif (count($positions) === 1) {
             $this->writePoint($writer, $positions[0]);
@@ -194,8 +209,6 @@ final class KMLWriter implements WriterInterface
             'time' => true,
             'begin' => true,
             'end' => true,
-            'coordTimes' => true,
-            'links' => true,
         ];
 
         $values = [];
@@ -263,7 +276,7 @@ final class KMLWriter implements WriterInterface
         if ($positions === []) {
             return;
         }
-        if ($hasTime) {
+        if ($hasTime && $this->isSafeTimes($times, count($positions))) {
             $this->writeGxTrack($writer, $positions, $times);
         } elseif (count($positions) === 1) {
             $this->writePoint($writer, $positions[0]);
@@ -279,9 +292,24 @@ final class KMLWriter implements WriterInterface
     private function writeGeometry(\XMLWriter $writer, Geometry $geometry, mixed $times): void
     {
         if ($geometry instanceof Point) {
-            if ($geometry->getPosition() !== null) {
-                $this->writePoint($writer, $geometry->getPosition());
+            $position = $geometry->getPosition();
+            if ($position === null) {
+                $writer->startElement('Point');
+                $writer->endElement();
+
+                return;
             }
+            if (
+                is_array($times)
+                && !$this->isNestedTimes($times, 1)
+                && $this->isSafeTimes($times, 1)
+                && $this->hasTime($times)
+            ) {
+                $this->writeGxTrack($writer, [$position], $times);
+
+                return;
+            }
+            $this->writePoint($writer, $position);
 
             return;
         }
@@ -324,9 +352,12 @@ final class KMLWriter implements WriterInterface
             return;
         }
         if ($geometry instanceof GeometryCollection) {
+            $children = $geometry->getGeometries();
+            $nested = $this->nestedChildTimes($times, count($children));
             $writer->startElement('MultiGeometry');
-            foreach ($geometry->getGeometries() as $child) {
-                $this->writeGeometry($writer, $child, null);
+            foreach ($children as $index => $child) {
+                $childTimes = $nested === null ? null : ($nested[$index] ?? null);
+                $this->writeGeometry($writer, $child, $childTimes);
             }
             $writer->endElement();
         }
@@ -335,11 +366,31 @@ final class KMLWriter implements WriterInterface
     private function writeMultiLine(\XMLWriter $writer, MultiLineString $geometry, mixed $times): void
     {
         $lines = $geometry->getLineStrings();
-        if (is_array($times) && $this->isNestedTimes($times, count($lines))) {
-            $writer->startElement('gx:MultiTrack');
+        $nested = $this->nestedLineTimes($times, $lines);
+        if ($nested !== null) {
+            $allSafe = true;
             foreach ($lines as $index => $line) {
-                $lineTimes = $times[$index];
-                if (is_array($lineTimes) && count($lineTimes) === $line->count() && $this->hasTime($lineTimes)) {
+                $lineTimes = $this->lineTimes($nested, $index, $line);
+                if (!$this->isSafeTimes($lineTimes, $line->count())) {
+                    $allSafe = false;
+                    break;
+                }
+            }
+
+            if ($allSafe) {
+                $writer->startElement('gx:MultiTrack');
+                foreach ($lines as $index => $line) {
+                    $this->writeGxTrack($writer, $line->getPositions(), $this->lineTimes($nested, $index, $line));
+                }
+                $writer->endElement();
+
+                return;
+            }
+
+            $writer->startElement('MultiGeometry');
+            foreach ($lines as $index => $line) {
+                $lineTimes = $this->lineTimes($nested, $index, $line);
+                if ($this->hasTime($lineTimes) && $this->isSafeTimes($lineTimes, $line->count())) {
                     $this->writeGxTrack($writer, $line->getPositions(), $lineTimes);
                 } else {
                     $this->writeLineString($writer, $line->getPositions());
@@ -365,7 +416,7 @@ final class KMLWriter implements WriterInterface
         if (
             is_array($times)
             && !$this->isNestedTimes($times, 1)
-            && count($times) === count($positions)
+            && $this->isSafeTimes($times, count($positions))
             && $this->hasTime($times)
         ) {
             $this->writeGxTrack($writer, $positions, $times);
@@ -483,6 +534,123 @@ final class KMLWriter implements WriterInterface
         return false;
     }
 
+    /**
+     * gx:Track writes only one <when> per non-null time, so nulls are safe
+     * only when every null follows all timestamps.
+     *
+     * @param array<int|string, mixed> $times
+     */
+    private function isSafeTimes(array $times, int $positions): bool
+    {
+        if (count($times) !== $positions) {
+            return false;
+        }
+        $seenNull = false;
+        foreach ($times as $time) {
+            if ($time === null) {
+                $seenNull = true;
+            } elseif ($seenNull || !is_string($time)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param mixed $times
+     * @return array<int|string, mixed>|null
+     */
+    private function nestedChildTimes(mixed $times, int $children): ?array
+    {
+        if (!is_array($times) || count($times) !== $children) {
+            return null;
+        }
+        foreach ($times as $value) {
+            if (!is_array($value) && $value !== null) {
+                return null;
+            }
+        }
+
+        return $times;
+    }
+
+    /**
+     * @param list<LineString> $lines
+     * @return array<int|string, mixed>|null
+     */
+    private function nestedLineTimes(mixed $times, array $lines): ?array
+    {
+        if (!is_array($times) || count($times) !== count($lines)) {
+            return null;
+        }
+        $nested = false;
+        foreach ($times as $value) {
+            if (is_array($value)) {
+                $nested = true;
+            } elseif ($value !== null) {
+                return null;
+            }
+        }
+
+        return $nested ? $times : null;
+    }
+
+    /**
+     * @param array<int|string, mixed> $nested
+     * @return list<string|null>
+     */
+    private function lineTimes(array $nested, int $index, LineString $line): array
+    {
+        $value = $nested[$index] ?? null;
+
+        return is_array($value) ? array_values($value) : array_fill(0, $line->count(), null);
+    }
+
+    /**
+     * Track names stay unique so GPX tracks with the same name do not merge
+     * when the KML is converted back.
+     *
+     * @return array<int, string>
+     */
+    private function trackNames(Document $document): array
+    {
+        $names = [];
+        $used = [];
+        $index = 0;
+        foreach ($document->getFeatures() as $feature) {
+            if (!$feature instanceof Track) {
+                continue;
+            }
+            $name = $feature->getName();
+            $candidate = $name !== null && $name !== '' ? $name : 'track-' . $index;
+            if (isset($used[$candidate])) {
+                $suffix = $index;
+                $candidate = 'track-' . $suffix;
+                while (isset($used[$candidate])) {
+                    $suffix++;
+                    $candidate = 'track-' . $suffix;
+                }
+            }
+            $used[$candidate] = true;
+            $names[spl_object_id($feature)] = $candidate;
+            $index++;
+        }
+
+        return $names;
+    }
+
+    private function assertValidId(string $id): void
+    {
+        $this->assertValidString($id, 'Placemark id');
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9._-]*$/D', $id) !== 1) {
+            throw new InvalidArgumentException(sprintf(
+                'KML Placemark id "%s" is not a valid XML ID.',
+                $id
+            ));
+        }
+    }
+
     private function stringProperty(\stdClass $properties, string $name): ?string
     {
         if (!property_exists($properties, $name)) {
@@ -535,7 +703,10 @@ final class KMLWriter implements WriterInterface
             $decimals = max(0, -((int) $matches[2]) + $fractionDigits);
             $decimals = min($decimals, 324);
         }
-        $formatted = rtrim(rtrim(sprintf('%.' . $decimals . 'F', $value), '0'), '.');
+        $formatted = sprintf('%.' . $decimals . 'F', $value);
+        if (str_contains($formatted, '.')) {
+            $formatted = rtrim(rtrim($formatted, '0'), '.');
+        }
 
         return $formatted === '-0' || $formatted === '' ? '0' : $formatted;
     }

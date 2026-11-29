@@ -20,9 +20,9 @@ The project is a deliberate rewrite of the former `GeoData` library:
 - `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
   updated, and stop after each completed phase for human review.
 
-Current state: Phases 0-7 are complete (skeleton, core model, GPX 1.1,
-GeoJSON, conversion, KML, KMZ, algorithms). Next: Phase 8, docs, examples and
-cleanup.
+Current state: Phases 0-7 and the review remediation are complete (skeleton,
+core model, GPX 1.1, GeoJSON, conversion, KML, KMZ, algorithms). Next: Phase 8,
+docs, examples and cleanup.
 
 ## Target layout
 

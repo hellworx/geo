@@ -132,18 +132,37 @@ final class GeoJSONReader implements ReaderInterface
 
             $rootType = null;
             $streamed = false;
+            $firstMember = true;
             while (true) {
                 $skipWhitespace();
-                $character = $take();
+                $character = $peek();
+                if ($character === null) {
+                    throw new ParseException('Unexpected end of GeoJSON document.');
+                }
+                if (!$firstMember) {
+                    if ($character === ',') {
+                        $take();
+                        $skipWhitespace();
+                        $character = $peek();
+                        if ($character === null) {
+                            throw new ParseException('Unexpected end of GeoJSON document.');
+                        }
+                        if ($character === '}') {
+                            throw new ParseException('Invalid GeoJSON: trailing comma in the root object.');
+                        }
+                    } elseif ($character !== '}') {
+                        throw new ParseException('Invalid GeoJSON: expected "," between object members.');
+                    }
+                }
                 if ($character === '}') {
+                    $take();
                     break;
                 }
-                if ($character === ',') {
-                    continue;
-                }
+                $firstMember = false;
                 if ($character !== '"') {
                     throw new ParseException('Invalid GeoJSON: expected an object member name.');
                 }
+                $take();
                 $key = $this->decodeString($this->readStringBody($take, $peek), 'object member name');
                 $skipWhitespace();
                 if ($take() !== ':') {
@@ -165,27 +184,52 @@ final class GeoJSONReader implements ReaderInterface
                         throw new ParseException('Only a FeatureCollection can contain a "features" member.');
                     }
                     $streamed = true;
+                    $expectValue = true;
                     while (true) {
                         $skipWhitespace();
-                        $character = $take();
-                        if ($character === ']') {
-                            break;
-                        }
-                        if ($character === ',') {
-                            continue;
-                        }
+                        $character = $peek();
                         if ($character === null) {
                             throw new ParseException('Unexpected end of GeoJSON features array.');
                         }
-                        $raw = $this->captureValue($character, $take, $peek);
-                        $feature = json_decode($raw, false, 512);
-                        if (json_last_error() !== JSON_ERROR_NONE) {
-                            throw new ParseException('Invalid GeoJSON feature: ' . json_last_error_msg());
+                        if ($character === ']') {
+                            $take();
+                            break;
                         }
-                        if (!$feature instanceof \stdClass) {
-                            throw new ParseException('A GeoJSON feature must be an object.');
+                        if ($expectValue) {
+                            if ($character === ',') {
+                                throw new ParseException(
+                                    'Invalid GeoJSON: unexpected comma in the features array.'
+                                );
+                            }
+                            $take();
+                            $raw = $this->captureValue($character, $take, $peek);
+                            $feature = $this->decodeCapturedValue($raw, 'feature');
+                            if (!$feature instanceof \stdClass) {
+                                throw new ParseException('A GeoJSON feature must be an object.');
+                            }
+                            yield $this->parseFeature($feature);
+                            $expectValue = false;
+
+                            continue;
                         }
-                        yield $this->parseFeature($feature);
+
+                        if ($character !== ',') {
+                            throw new ParseException(
+                                'Invalid GeoJSON: expected "," between features.'
+                            );
+                        }
+                        $take();
+                        $skipWhitespace();
+                        $character = $peek();
+                        if ($character === null) {
+                            throw new ParseException('Unexpected end of GeoJSON features array.');
+                        }
+                        if ($character === ']') {
+                            throw new ParseException(
+                                'Invalid GeoJSON: trailing comma in the features array.'
+                            );
+                        }
+                        $expectValue = true;
                     }
 
                     continue;
@@ -194,7 +238,8 @@ final class GeoJSONReader implements ReaderInterface
                 if ($character === null) {
                     throw new ParseException('Unexpected end of GeoJSON document.');
                 }
-                $this->captureValue((string) $take(), $take, $peek);
+                $raw = $this->captureValue((string) $take(), $take, $peek);
+                $this->decodeCapturedValue($raw, 'value');
             }
 
             $skipWhitespace();
@@ -210,6 +255,9 @@ final class GeoJSONReader implements ReaderInterface
             if ($rootType === 'FeatureCollection' && !$streamed) {
                 throw new ParseException('A FeatureCollection needs a "features" array.');
             }
+            if (!in_array($rootType, array_merge(['Feature', 'FeatureCollection'], self::GEOMETRY_TYPES), true)) {
+                throw new ParseException(sprintf('Unsupported GeoJSON type "%s".', $rootType));
+            }
 
             if ($rootType === 'Feature' && !$streamed) {
                 $document = $this->readFile($path);
@@ -217,6 +265,10 @@ final class GeoJSONReader implements ReaderInterface
                 if ($feature !== null) {
                     yield $feature;
                 }
+            } elseif (in_array($rootType, self::GEOMETRY_TYPES, true) && !$streamed) {
+                // A bare geometry has no features to stream, but readFile()
+                // still validates it against the same model rules.
+                $this->readFile($path);
             }
         } finally {
             fclose($handle);
@@ -682,6 +734,23 @@ final class GeoJSONReader implements ReaderInterface
         }
 
         return $decoded;
+    }
+
+    /**
+     * Decodes a captured JSON value, turning the native error into a parse
+     * exception. Used for features and for root members that are skipped.
+     */
+    private function decodeCapturedValue(string $raw, string $context): mixed
+    {
+        try {
+            return json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new ParseException(
+                sprintf('Invalid GeoJSON %s: %s', $context, $exception->getMessage()),
+                0,
+                $exception
+            );
+        }
     }
 
     /**

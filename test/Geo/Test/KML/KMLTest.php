@@ -2,6 +2,7 @@
 
 namespace Tests\Geo\KML;
 
+use Geo\Exception\InvalidArgumentException;
 use Geo\Exception\ParseException;
 use Geo\GeoJSON\GeoJSONReader;
 use Geo\GeoJSON\GeoJSONWriter;
@@ -25,6 +26,7 @@ use Geo\Model\GPS\TrackPoint;
 use Geo\Model\GPS\TrackSegment;
 use Geo\Model\GPS\Waypoint;
 use Geo\Model\Metadata;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Geo\Support\XmlSchemas;
 
@@ -311,6 +313,379 @@ final class KMLTest extends TestCase
         } finally {
             unlink($path);
         }
+    }
+
+    public function testInteriorNullTimesFallBackWithoutShifting(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0), new Position(5.0, 6.0)]),
+            (object) [
+                'name' => 'Interior',
+                'coordTimes' => ['2026-01-01T00:00:00Z', null, '2026-01-01T00:02:00Z'],
+            ]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringNotContainsString('<gx:Track>', $xml);
+        $this->assertSame(0, substr_count($xml, '<when>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(LineString::class, $feature->getGeometry());
+        $this->assertCount(3, $feature->getGeometry()->getPositions());
+        $this->assertNull($feature->getProperty('coordTimes'));
+    }
+
+    public function testTrailingNullTimesStayInGxTrack(): void
+    {
+        $times = ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z', null];
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0), new Position(5.0, 6.0)]),
+            (object) ['name' => 'Trailing', 'coordTimes' => $times]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringContainsString('<gx:Track>', $xml);
+        $this->assertSame(2, substr_count($xml, '<when>'));
+        $this->assertSame(3, substr_count($xml, '<gx:coord>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertSame($times, $feature->getProperty('coordTimes'));
+    }
+
+    public function testTwoSameNamedGpxTracksStaySeparateThroughKml(): void
+    {
+        $gpx = '<gpx version="1.1" creator="KML tests" xmlns="http://www.topografix.com/GPX/1/1">'
+            . '<trk><name>Ride</name><trkseg>'
+            . '<trkpt lat="1" lon="2"><time>2026-01-01T00:00:00Z</time></trkpt>'
+            . '</trkseg></trk>'
+            . '<trk><name>Ride</name><trkseg>'
+            . '<trkpt lat="3" lon="4"><time>2026-01-02T00:00:00Z</time></trkpt>'
+            . '</trkseg></trk></gpx>';
+
+        $kml = $this->writer->writeString((new GPXReader())->readString($gpx));
+        $this->assertSame([], XmlSchemas::errors($kml, XmlSchemas::kml()));
+        preg_match_all('/<Data name="gpxTrack">\s*<value>([^<]+)<\/value>/', $kml, $matches);
+        $this->assertCount(2, $matches[1]);
+        $this->assertCount(2, array_unique($matches[1]));
+
+        $back = (new GPXWriter())->writeString($this->reader->readString($kml));
+        $this->assertSame([], XmlSchemas::errors($back, XmlSchemas::gpx()));
+
+        $tracks = $this->features((new GPXReader())->readString($back), Track::class);
+        $this->assertCount(2, $tracks);
+        $this->assertSame(['Ride', 'Ride'], array_map(
+            static fn (Track $track): ?string => $track->getName(),
+            $tracks
+        ));
+    }
+
+    public function testMixedTimedMultiLineUsesValidMultiGeometry(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new MultiLineString([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new LineString([new Position(5.0, 6.0), new Position(7.0, 8.0)]),
+                new LineString([new Position(9.0, 10.0), new Position(11.0, 12.0), new Position(13.0, 14.0)]),
+            ]),
+            (object) [
+                'name' => 'Mixed',
+                'coordTimes' => [
+                    ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'],
+                    [null, null],
+                    ['2026-01-01T00:02:00Z', null, '2026-01-01T00:04:00Z'],
+                ],
+            ]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringNotContainsString('<gx:MultiTrack>', $xml);
+        $this->assertSame(1, substr_count($xml, '<gx:Track>'));
+        $this->assertSame(2, substr_count($xml, '<LineString>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(GeometryCollection::class, $feature->getGeometry());
+        $this->assertCount(3, $feature->getGeometry()->getGeometries());
+        $this->assertSame(
+            [['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'], null, null],
+            $feature->getProperty('coordTimes')
+        );
+
+        $again = $this->writer->writeString($this->reader->readString($xml));
+        $this->assertSame([], XmlSchemas::errors($again, XmlSchemas::kml()));
+        $this->assertSame(1, substr_count($again, '<gx:Track>'));
+        $this->assertSame(2, substr_count($again, '<LineString>'));
+    }
+
+    public function testAllUntimedMultiLineStaysValidWithGxMultiTrack(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new MultiLineString([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new LineString([new Position(5.0, 6.0), new Position(7.0, 8.0)]),
+            ]),
+            (object) ['name' => 'Untimed', 'coordTimes' => [[null, null], [null, null]]]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringContainsString('<gx:MultiTrack>', $xml);
+        $this->assertSame(2, substr_count($xml, '<gx:Track>'));
+        $this->assertSame(0, substr_count($xml, '<LineString>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(MultiLineString::class, $feature->getGeometry());
+        $this->assertCount(2, $feature->getGeometry()->getLineStrings());
+        $this->assertSame([[null, null], [null, null]], $feature->getProperty('coordTimes'));
+    }
+
+    public function testEmptyGeometryTypesRoundTrip(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(new Point(null), (object) ['name' => 'Empty point']));
+        $document->addFeature(new Feature(new LineString([]), (object) ['name' => 'Empty line']));
+        $document->addFeature(new Feature(new Polygon([]), (object) ['name' => 'Empty polygon']));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertSame(3, substr_count($xml, '<Placemark>'));
+
+        $features = $this->reader->readString($xml)->getFeatures();
+        $this->assertCount(3, $features);
+        $this->assertInstanceOf(Point::class, $features[0]->getGeometry());
+        $this->assertTrue($features[0]->getGeometry()->isEmpty());
+        $this->assertInstanceOf(LineString::class, $features[1]->getGeometry());
+        $this->assertCount(0, $features[1]->getGeometry()->getPositions());
+        $this->assertInstanceOf(Polygon::class, $features[2]->getGeometry());
+        $this->assertSame([], $features[2]->getGeometry()->getRings());
+    }
+
+    public function testBareDocumentGeometryIsWrittenAsPlacemark(): void
+    {
+        $document = new Document();
+        $document->setGeometry(new Point(new Position(19.9, 50.0, 220.0)));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertSame(1, substr_count($xml, '<Placemark>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(Point::class, $feature->getGeometry());
+        $this->assertSame(19.9, $feature->getGeometry()->getPosition()?->getLongitude());
+        $this->assertSame(220.0, $feature->getGeometry()->getPosition()?->getAltitude());
+    }
+
+    public function testLargeNumbersKeepEveryIntegerDigit(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new Point(new Position(1.0, 2.0, 1e20)),
+            (object) ['name' => 'Big', 'big' => 1.2e20]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringContainsString('100000000000000000000', $xml);
+        $this->assertStringContainsString('<value>120000000000000000000</value>', $xml);
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(Point::class, $feature->getGeometry());
+        $this->assertSame(1e20, $feature->getGeometry()->getPosition()?->getAltitude());
+        $this->assertSame('120000000000000000000', $feature->getProperty('big'));
+    }
+
+    #[DataProvider('invalidPlacemarkIds')]
+    public function testRejectsInvalidPlacemarkIds(mixed $id): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new Point(new Position(1.0, 2.0)),
+            (object) ['name' => 'Invalid'],
+            $id
+        ));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->writer->writeString($document);
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function invalidPlacemarkIds(): array
+    {
+        return [
+            'numeric string' => ['123'],
+            'integer' => [123],
+            'space' => ['has space'],
+            'colon' => ['a:b'],
+        ];
+    }
+
+    public function testWritesValidPlacemarkId(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new Point(new Position(1.0, 2.0)),
+            (object) ['name' => 'Valid'],
+            'peak_1.a-b'
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringContainsString('id="peak_1.a-b"', $xml);
+    }
+
+    public function testStreamFeaturesReindexesNestedContainers(): void
+    {
+        $kml = '<kml xmlns="' . self::NS . '"><Document>'
+            . '<Placemark><name>A</name><Point><coordinates>1,2</coordinates></Point></Placemark>'
+            . '<Document><Placemark><name>B</name><Point><coordinates>3,4</coordinates></Point></Placemark>'
+            . '</Document>'
+            . '<Folder><Placemark><name>C</name><Point><coordinates>5,6</coordinates></Point></Placemark>'
+            . '</Folder></Document></kml>';
+        $path = tempnam(sys_get_temp_dir(), 'geo-kml-');
+        $this->assertNotFalse($path);
+
+        try {
+            file_put_contents($path, $kml);
+            $features = iterator_to_array($this->reader->streamFeatures($path));
+            $this->assertSame([0, 1, 2], array_keys($features));
+            $this->assertSame('A', $features[0]->getProperty('name'));
+            $this->assertSame('B', $features[1]->getProperty('name'));
+            $this->assertSame('C', $features[2]->getProperty('name'));
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testNestedDocumentDoesNotOverwriteRootMetadata(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::NS . '"><Document>'
+            . '<name>Outer</name><description>Root description</description>'
+            . '<Document><name>Inner</name><description>Inner description</description>'
+            . '<Placemark><name>Kept</name><Point><coordinates>1,2</coordinates></Point></Placemark>'
+            . '</Document></Document></kml>'
+        );
+
+        $this->assertSame('Outer', $document->getMetadata()?->getName());
+        $this->assertSame('Root description', $document->getMetadata()?->getDescription());
+        $this->assertCount(1, $document->getFeatures());
+        $this->assertSame('Kept', $document->getFeatures()[0]->getProperty('name'));
+    }
+
+    public function testTimeArraysSurviveMultiGeometryAndOnePointTrack(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new GeometryCollection([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new Point(new Position(5.0, 6.0)),
+            ]),
+            (object) [
+                'name' => 'Mixed parts',
+                'coordTimes' => [
+                    ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'],
+                    ['2026-01-01T00:02:00Z'],
+                ],
+            ]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertSame(2, substr_count($xml, '<gx:Track>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(GeometryCollection::class, $feature->getGeometry());
+        $this->assertCount(2, $feature->getGeometry()->getGeometries());
+        $this->assertSame(
+            [
+                ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'],
+                ['2026-01-01T00:02:00Z'],
+            ],
+            $feature->getProperty('coordTimes')
+        );
+
+        $again = $this->writer->writeString($this->reader->readString($xml));
+        $this->assertSame([], XmlSchemas::errors($again, XmlSchemas::kml()));
+        $this->assertSame(2, substr_count($again, '<gx:Track>'));
+    }
+
+    public function testOnePointTrackKeepsTimeThroughGpx(): void
+    {
+        $gpx = '<gpx version="1.1" creator="KML tests" xmlns="http://www.topografix.com/GPX/1/1">'
+            . '<trk><name>One</name><trkseg>'
+            . '<trkpt lat="1" lon="2"><ele>3</ele><time>2026-01-01T00:00:00Z</time></trkpt>'
+            . '</trkseg></trk></gpx>';
+
+        $kml = $this->writer->writeString((new GPXReader())->readString($gpx));
+        $this->assertSame([], XmlSchemas::errors($kml, XmlSchemas::kml()));
+
+        $back = (new GPXWriter())->writeString($this->reader->readString($kml));
+        $this->assertSame([], XmlSchemas::errors($back, XmlSchemas::gpx()));
+
+        $tracks = $this->features((new GPXReader())->readString($back), Track::class);
+        $this->assertCount(1, $tracks);
+        $points = $tracks[0]->getSegments()[0]->getPoints();
+        $this->assertCount(1, $points);
+        $this->assertSame('2026-01-01T00:00:00Z', $points[0]->getTimeString());
+    }
+
+    public function testRejectsExtraWhenEntries(): void
+    {
+        $this->expectException(ParseException::class);
+        $this->reader->readString(
+            '<kml xmlns="' . self::NS . '" xmlns:gx="' . self::GX . '"><Placemark>'
+            . '<gx:Track><when>2026-01-01T00:00:00Z</when><gx:coord>1 2 3</gx:coord>'
+            . '<when>2026-01-01T00:01:00Z</when></gx:Track></Placemark></kml>'
+        );
+    }
+
+    public function testMultiTrackFiltersEmptyTracksWithTheirTimes(): void
+    {
+        $document = $this->reader->readString(
+            '<kml xmlns="' . self::NS . '" xmlns:gx="' . self::GX . '"><Placemark>'
+            . '<gx:MultiTrack><gx:Track></gx:Track><gx:Track>'
+            . '<when>2026-01-01T00:00:00Z</when><gx:coord>1 2 3</gx:coord>'
+            . '<when>2026-01-01T00:01:00Z</when><gx:coord>4 5 6</gx:coord>'
+            . '</gx:Track></gx:MultiTrack></Placemark></kml>'
+        );
+
+        $feature = $document->getFeatures()[0];
+        $this->assertInstanceOf(MultiLineString::class, $feature->getGeometry());
+        $this->assertCount(1, $feature->getGeometry()->getLineStrings());
+        $this->assertSame(
+            [['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z']],
+            $feature->getProperty('coordTimes')
+        );
+    }
+
+    public function testScalarExtendedDataNamedLinksAndCoordTimesIsKept(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new Point(new Position(1.0, 2.0)),
+            (object) [
+                'name' => 'Scalar',
+                'links' => 'https://example.com/a',
+                'coordTimes' => '2026-01-01T00:00:00Z',
+            ]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringContainsString('<Data name="links">', $xml);
+        $this->assertStringContainsString('<Data name="coordTimes">', $xml);
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertSame('https://example.com/a', $feature->getProperty('links'));
+        $this->assertSame('2026-01-01T00:00:00Z', $feature->getProperty('coordTimes'));
     }
 
     /**

@@ -29,6 +29,10 @@ final class Distance
 
     public static function haversine(Position $a, Position $b, float $radius = self::EARTH_RADIUS): float
     {
+        if (!is_finite($radius) || $radius <= 0.0) {
+            throw new InvalidArgumentException('Haversine radius must be finite and greater than zero.');
+        }
+
         $lat1 = deg2rad($a->getLatitude());
         $lat2 = deg2rad($b->getLatitude());
         $deltaLat = $lat2 - $lat1;
@@ -45,6 +49,13 @@ final class Distance
      */
     public static function vincenty(Position $a, Position $b, int $maxIterations = 200, float $tolerance = 1e-12): float
     {
+        if ($maxIterations < 1) {
+            throw new InvalidArgumentException('Vincenty maxIterations must be at least 1.');
+        }
+        if (!is_finite($tolerance) || $tolerance <= 0.0) {
+            throw new InvalidArgumentException('Vincenty tolerance must be finite and greater than zero.');
+        }
+
         $aLat = deg2rad($a->getLatitude());
         $bLat = deg2rad($b->getLatitude());
         $l = deg2rad($b->getLongitude() - $a->getLongitude());

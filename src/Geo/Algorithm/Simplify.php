@@ -95,47 +95,112 @@ final class Simplify
     /**
      * Great-circle distance from a point to the minor arc between two others.
      *
-     * The earlier tangent-plane projection was undefined (or numerically
-     * meaningless) near the antipode of the segment start, so a detour that
-     * loops near the antipode could vanish. Working on the sphere has no such
-     * singularity: the arc is the shorter part of a great circle, and a point
-     * outside it is measured to the nearer endpoint.
+     * The endpoints define an orthonormal frame (start vector, tangent toward
+     * the end, and their normal). The point is projected into that frame: the
+     * angle along the tangent is its position on the circle, the component
+     * along the normal is its distance from the circle. Building the tangent
+     * from longitude/latitude with reduced-angle sine and cosine avoids the
+     * cancellation that made `cross(start, end)` meaningless for nearly
+     * antipodal endpoints (where a one-ulp longitude error is amplified).
+     * A point whose projection falls outside the minor arc is measured to the
+     * nearer endpoint; coincident or exactly antipodal endpoints have no
+     * unique arc and fall back the same way.
      */
     private static function pointToSegment(Position $point, Position $start, Position $end): float
     {
-        $a = self::unitVector($start);
-        $b = self::unitVector($end);
         $p = self::unitVector($point);
 
-        $normal = self::cross($a, $b);
+        $startLat = deg2rad($start->getLatitude());
+        $startLon = deg2rad($start->getLongitude());
+        $endLat = deg2rad($end->getLatitude());
+
+        $sinStartLat = sin($startLat);
+        $cosStartLat = cos($startLat);
+        $sinStartLon = sin($startLon);
+        $cosStartLon = cos($startLon);
+
+        $a = [$cosStartLat * $cosStartLon, $cosStartLat * $sinStartLon, $sinStartLat];
+
+        $deltaLon = $end->getLongitude() - $start->getLongitude();
+        $sinDeltaLon = self::sinDegrees($deltaLon);
+        $cosDeltaLon = self::cosDegrees($deltaLon);
+        $cosEndLat = cos($endLat);
+        $sinEndLat = sin($endLat);
+
+        // Initial direction toward the end in the local east/north basis.
+        $east = $sinDeltaLon * $cosEndLat;
+        $north = $cosStartLat * $sinEndLat - $sinStartLat * $cosEndLat * $cosDeltaLon;
+        $sine = hypot($east, $north);
+        if ($sine < 1e-15) {
+            // Coincident or exactly antipodal endpoints define no unique arc.
+            return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
+        }
+
+        $tangent = [
+            -$east * $sinStartLon - $north * $sinStartLat * $cosStartLon,
+            $east * $cosStartLon - $north * $sinStartLat * $sinStartLon,
+            $north * $cosStartLat,
+        ];
+        $tangentLength = self::length($tangent);
+        $tangent = [
+            $tangent[0] / $tangentLength,
+            $tangent[1] / $tangentLength,
+            $tangent[2] / $tangentLength,
+        ];
+
+        $normal = self::cross($a, $tangent);
         $normalLength = self::length($normal);
         if ($normalLength < 1e-15) {
-            // Coincident or exactly antipodal endpoints define no unique arc.
             return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
         }
         $normal = [$normal[0] / $normalLength, $normal[1] / $normalLength, $normal[2] / $normalLength];
 
-        $dot = $p[0] * $normal[0] + $p[1] * $normal[1] + $p[2] * $normal[2];
-        $projected = [$p[0] - $dot * $normal[0], $p[1] - $dot * $normal[1], $p[2] - $dot * $normal[2]];
-        $projectedLength = self::length($projected);
-        if ($projectedLength < 1e-15) {
+        $up = $p[0] * $a[0] + $p[1] * $a[1] + $p[2] * $a[2];
+        $along = $p[0] * $tangent[0] + $p[1] * $tangent[1] + $p[2] * $tangent[2];
+        $across = $p[0] * $normal[0] + $p[1] * $normal[1] + $p[2] * $normal[2];
+
+        $radial = hypot($up, $along);
+        if ($radial < 1e-15) {
             // The point is a pole of the segment's great circle.
             return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
         }
-        $q = [
-            $projected[0] / $projectedLength,
-            $projected[1] / $projectedLength,
-            $projected[2] / $projectedLength,
-        ];
 
-        $arc = self::angle($a, $b);
-        $toStart = self::angle($a, $q);
-        $toEnd = self::angle($q, $b);
-        if (abs($toStart + $toEnd - $arc) <= 1e-10) {
-            return self::angle($p, $q) * Distance::EARTH_RADIUS;
+        $arc = atan2(
+            $sine,
+            $cosStartLat * $cosEndLat * $cosDeltaLon + $sinStartLat * $sinEndLat
+        );
+        $parameter = atan2($along, $up);
+        if ($parameter < 0.0 || $parameter > $arc) {
+            return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
         }
 
-        return min(Distance::haversine($start, $point), Distance::haversine($end, $point));
+        return atan2(abs($across), $radial) * Distance::EARTH_RADIUS;
+    }
+
+    /**
+     * Sine of an angle in degrees, reduced so exact multiples of 90 degrees
+     * stay exact instead of inheriting the rounding of pi.
+     */
+    private static function sinDegrees(float $degrees): float
+    {
+        $degrees = fmod($degrees, 360.0);
+        if ($degrees > 180.0) {
+            $degrees -= 360.0;
+        } elseif ($degrees < -180.0) {
+            $degrees += 360.0;
+        }
+        if ($degrees > 90.0) {
+            $degrees = 180.0 - $degrees;
+        } elseif ($degrees < -90.0) {
+            $degrees = -180.0 - $degrees;
+        }
+
+        return sin(deg2rad($degrees));
+    }
+
+    private static function cosDegrees(float $degrees): float
+    {
+        return self::sinDegrees($degrees + 90.0);
     }
 
     /**
@@ -151,17 +216,6 @@ final class Simplify
             cos($latitude) * sin($longitude),
             sin($latitude),
         ];
-    }
-
-    /**
-     * Angle between two unit vectors, in radians.
-     *
-     * @param array{float, float, float} $a
-     * @param array{float, float, float} $b
-     */
-    private static function angle(array $a, array $b): float
-    {
-        return atan2(self::length(self::cross($a, $b)), $a[0] * $b[0] + $a[1] * $b[1] + $a[2] * $b[2]);
     }
 
     /**
