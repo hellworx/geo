@@ -61,6 +61,18 @@ final class LibraryRulesTest extends TestCase
                 $relative,
                 'format acronyms must be GPX, GeoJSON, KML and KMZ in ' . $relative
             );
+
+            $contents = (string) file_get_contents($path);
+            $this->assertDoesNotMatchRegularExpression(
+                '/(?:class|interface|trait|enum)\s+\w*(?:Gpx|Kml|Kmz|GeoJson)\w*/',
+                $contents,
+                'class and interface names must use the uppercase acronyms in ' . $relative
+            );
+            $this->assertDoesNotMatchRegularExpression(
+                '/namespace\s+[^;]*(?:Gpx|Kml|Kmz|GeoJson)/',
+                $contents,
+                'namespaces must use the uppercase acronyms in ' . $relative
+            );
         }
     }
 

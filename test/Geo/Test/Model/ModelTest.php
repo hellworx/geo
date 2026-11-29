@@ -1,0 +1,186 @@
+<?php
+
+namespace Tests\Geo\Model;
+
+use Geo\Exception\InvalidArgumentException;
+use Geo\Model\Document;
+use Geo\Model\Extension\XmlElement;
+use Geo\Model\Feature;
+use Geo\Model\FeatureInterface;
+use Geo\Model\Geometry\BoundingBox;
+use Geo\Model\Geometry\GeometryCollection;
+use Geo\Model\Geometry\Point;
+use Geo\Model\Geometry\Position;
+use Geo\Model\GPS\Route;
+use Geo\Model\GPS\Track;
+use Geo\Model\GPS\Waypoint;
+use Geo\Model\Metadata;
+use Geo\Model\Metadata\Bounds;
+use Geo\Model\Metadata\Copyright;
+use Geo\Model\Metadata\Link;
+use Geo\Model\Metadata\Person;
+use PHPUnit\Framework\TestCase;
+
+final class ModelTest extends TestCase
+{
+    public function testFeatureExposesIdGeometryPropertiesAndForeignMembers(): void
+    {
+        $geometry = new Point(new Position(19.0, 50.0));
+        $properties = (object) ['name' => 'Warsaw'];
+        $feature = new Feature($geometry, $properties, 'id-1');
+        $bbox = new BoundingBox([19.0, 50.0, 19.0, 50.0]);
+        $feature->setBoundingBox($bbox);
+        $feature->setForeignMember('extra', 42);
+
+        $this->assertSame('id-1', $feature->getId());
+        $this->assertTrue($feature->hasId());
+        $this->assertSame($geometry, $feature->getGeometry());
+        $this->assertSame($properties, $feature->getProperties());
+        $this->assertSame('Warsaw', $feature->getProperty('name'));
+        $this->assertNull($feature->getProperty('missing'));
+        $this->assertSame($bbox, $feature->getBoundingBox());
+        $this->assertSame(['extra' => 42], $feature->getForeignMembers());
+    }
+
+    public function testFeatureWithoutIdReportsNoId(): void
+    {
+        $feature = new Feature();
+
+        $this->assertNull($feature->getId());
+        $this->assertFalse($feature->hasId());
+        $this->assertNull($feature->getProperties());
+    }
+
+    public function testGpsObjectsAndFeaturesShareTheFeatureContract(): void
+    {
+        $objects = [
+            new Feature(new Point(new Position(1.0, 2.0))),
+            new Waypoint(new Position(1.0, 2.0)),
+            new Route(),
+            new Track(),
+        ];
+
+        foreach ($objects as $object) {
+            $this->assertInstanceOf(FeatureInterface::class, $object);
+            $this->assertFalse($object->hasId());
+        }
+    }
+
+    public function testDocumentHoldsTheSingleFeatureList(): void
+    {
+        $document = new Document();
+        $metadata = new Metadata();
+        $feature = new Feature(new Point(new Position(1.0, 2.0)));
+        $bbox = new BoundingBox([1.0, 2.0, 1.0, 2.0]);
+        $document->setMetadata($metadata);
+        $document->addFeature($feature);
+        $document->setGeometry(new GeometryCollection([]));
+        $document->setRootType('FeatureCollection');
+        $document->setBoundingBox($bbox);
+        $document->setForeignMember('source', 'test');
+        $document->setCreator('test-suite');
+        $document->setVersion('1.1');
+
+        $this->assertSame($metadata, $document->getMetadata());
+        $this->assertSame([$feature], $document->getFeatures());
+        $this->assertInstanceOf(GeometryCollection::class, $document->getGeometry());
+        $this->assertSame('FeatureCollection', $document->getRootType());
+        $this->assertSame($bbox, $document->getBoundingBox());
+        $this->assertSame(['source' => 'test'], $document->getForeignMembers());
+        $this->assertSame('test-suite', $document->getCreator());
+        $this->assertSame('1.1', $document->getVersion());
+        $this->assertSame([], $document->getExtensions()->all());
+    }
+
+    public function testMetadataKeepsRawTimeAndClearsItWhenTimeIsSet(): void
+    {
+        $metadata = new Metadata();
+        $metadata->setName('Trip');
+        $metadata->setDescription('A trip');
+        $metadata->setKeywords('hike, gps');
+        $metadata->setTimeString('2026-01-02T03:04:05.123456789Z');
+
+        $this->assertSame('Trip', $metadata->getName());
+        $this->assertSame('A trip', $metadata->getDescription());
+        $this->assertSame('hike, gps', $metadata->getKeywords());
+        $this->assertSame('2026-01-02T03:04:05.123456789Z', $metadata->getTimeString());
+        $this->assertSame('2026-01-02T03:04:05.123456', $metadata->getTime()?->format('Y-m-d\TH:i:s.u'));
+
+        $time = new \DateTimeImmutable('2026-01-03T04:05:06Z');
+        $metadata->setTime($time);
+        $this->assertSame($time, $metadata->getTime());
+        $this->assertNull($metadata->getTimeString());
+    }
+
+    public function testMetadataKeepsLinksAuthorCopyrightBoundsAndProperties(): void
+    {
+        $metadata = new Metadata();
+        $author = new Person('Jane', 'jane', 'example.com');
+        $author->addLink(new Link('https://example.com', 'site', 'text/html'));
+        $copyright = new Copyright('Jane', '2026', 'MIT');
+        $bounds = new Bounds(49.0, 18.0, 51.0, 20.0);
+        $metadata->setAuthor($author);
+        $metadata->setCopyright($copyright);
+        $metadata->setBounds($bounds);
+        $metadata->addLink(new Link('https://example.com/trip'));
+        $metadata->setProperty('kml:name', 'Trip');
+        $metadata->setProperties(['a' => 1]);
+
+        $this->assertSame($author, $metadata->getAuthor());
+        $this->assertSame($copyright, $metadata->getCopyright());
+        $this->assertSame($bounds, $metadata->getBounds());
+        $this->assertCount(1, $metadata->getLinks());
+        $this->assertSame(['a' => 1], $metadata->getProperties());
+        $this->assertSame(1, $metadata->getProperty('a'));
+        $this->assertSame('jane@example.com', $author->getEmail());
+        $this->assertSame('2026', $copyright->getYear());
+    }
+
+    public function testMetadataRejectsInvalidTimeStrings(): void
+    {
+        $metadata = new Metadata();
+
+        foreach (['not-a-time', '2026-01-02', '2026-02-30T03:04:05Z'] as $value) {
+            try {
+                $metadata->setTimeString($value);
+                $this->fail('the time string "' . $value . '" must be rejected');
+            } catch (InvalidArgumentException $exception) {
+                $this->assertStringContainsString('time string', $exception->getMessage());
+            }
+        }
+    }
+
+    public function testCopyrightRejectsInvalidYear(): void
+    {
+        $this->assertInvalid(fn () => new Copyright('Jane', '26'), 'gYear');
+    }
+
+    public function testBoundsValidateOrderingAndRanges(): void
+    {
+        $bounds = new Bounds(49.0, 18.0, 51.0, 20.0);
+        $this->assertSame(49.0, $bounds->getMinLatitude());
+        $this->assertSame(18.0, $bounds->getMinLongitude());
+        $this->assertSame(51.0, $bounds->getMaxLatitude());
+        $this->assertSame(20.0, $bounds->getMaxLongitude());
+
+        $this->assertInvalid(fn () => new Bounds(51.0, 18.0, 49.0, 20.0), 'ordered');
+    }
+
+    public function testDocumentExtensionsAcceptPreservedMarkup(): void
+    {
+        $document = new Document();
+        $document->getExtensions()->add(new XmlElement('urn:test', 'extra'));
+
+        $this->assertCount(1, $document->getExtensions()->all());
+    }
+
+    private function assertInvalid(callable $factory, string $message): void
+    {
+        try {
+            $factory();
+            $this->fail('the value must be rejected');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString($message, $exception->getMessage());
+        }
+    }
+}

@@ -22,8 +22,9 @@ The project is a deliberate rewrite of the former `GeoData` library:
 - `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
   updated, and stop after each completed phase for human review.
 
-Current state: Phase 0 (skeleton and guard rails) is complete; the model and
-format engines are not implemented yet. The README describes the target API.
+Current state: Phase 0 (skeleton and guard rails) and Phase 1 (core model) are
+complete. The format engines are not implemented yet; the README describes the
+target API. Next: Phase 2, GPX 1.1.
 
 ## Target layout
 
