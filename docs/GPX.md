@@ -28,12 +28,12 @@ mixed text/CDATA and namespace declarations needed by QName attributes.
 Matching is by namespace URI, not prefix: `gpxtpx:hr` and `ns3:hr` are the
 same extension when the URIs match.
 
-`GeoData\Model\Extension\TrackPointExtension` provides helpers for the common
+`Geo\Model\Extension\TrackPointExtension` provides helpers for the common
 Garmin `hr`, `cad` and `atemp` values; the generic extension tree remains the
 source of truth.
 
 ```php
-use GeoData\Model\Extension\TrackPointExtension;
+use Geo\Model\Extension\TrackPointExtension;
 
 $point->getExtensions()->add(TrackPointExtension::create(148, 86, 21.5));
 $hr = TrackPointExtension::heartRate($extension);
@@ -55,9 +55,9 @@ and `writeFile()` / `writeString()` use the same parsing and writing core.
 
 - Longitudes use the schema range `[-180, 180)`; `fix` and magnetic variation
   are range-checked.
-- Timestamps must be valid calendar dates with a timezone; the original
-  fractional-second text is preserved on round-trip and rejected if it is not
-  an XML `dateTime`.
+- Timestamps must be valid calendar dates; a timezone is optional and a value
+  without one is interpreted as UTC. The original fractional-second text is
+  preserved on round-trip and rejected if it is not an XML `dateTime`.
 - Strings are checked for valid XML 1.0 characters.
 - Readers never fetch `xsi:schemaLocation` and reject DTDs.
 - A foreign element named `wpt` or `metadata` is ignored, not misread as GPX.

@@ -1,9 +1,15 @@
-.PHONY: test lint phpstan examples check
+.PHONY: test coverage lint phpstan examples check
 
 PHPUNIT_FLAGS = --display-warnings --display-notices --display-errors --fail-on-warning --fail-on-deprecation --fail-on-notice --fail-on-risky --fail-on-incomplete
+COVERAGE_DIR = test/results
 
 test:
 	php vendor/bin/phpunit $(PHPUNIT_FLAGS)
+
+# Coverage report only; it is deliberately not part of `check`.
+coverage:
+	XDEBUG_MODE=coverage php vendor/bin/phpunit $(PHPUNIT_FLAGS) \
+		--coverage-text --coverage-html $(COVERAGE_DIR)
 
 lint:
 	find src test examples -name '*.php' -print0 | xargs -0 -r -n1 php -l

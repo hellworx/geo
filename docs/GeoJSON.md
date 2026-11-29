@@ -17,7 +17,7 @@ of its own.
 Support includes geometry, Feature and FeatureCollection roots; nullable
 geometry and properties; string and numeric ids; nested property values;
 extra position ordinates; empty coordinate arrays; and an empty `Point`, which
-becomes `Geometry\EmptyPoint` on read.
+is modelled as `Geometry\Point(null)`.
 
 ## Coordinates
 
@@ -43,7 +43,7 @@ sides; only a completely empty top-level coordinate array is allowed. Writers
 correct polygon winding to the RFC 7946 right-hand rule, and
 `JSON_PRESERVE_ZERO_FRACTION` keeps integral coordinates readable as floats.
 Values that JSON cannot encode (non-finite numbers, malformed UTF-8, excessive
-nesting) are reported as `GeoData\Exception\InvalidArgumentException`, not as
+nesting) are reported as `Geo\Exception\InvalidArgumentException`, not as
 a native `JsonException`.
 
 `writeFile()` writes to a sibling temporary file and renames it into place, so
@@ -52,5 +52,12 @@ writes are looped until the whole document is written.
 
 ## Streaming
 
-Reading is full-document. Writing a FeatureCollection to a file is streamed
-feature by feature; `writeString()` builds the whole string.
+`streamFeatures()` reads a FeatureCollection one feature at a time without
+holding the raw JSON and the decoded tree together; root metadata, bbox and
+foreign members are only available through `readFile()` / `readString()`. A
+root Feature yields one feature; a bare geometry yields none.
+
+Writing a FeatureCollection to a file is streamed feature by feature. The
+incremental API (`start()` / `writeFeature()` / `end()`, or `startString()`)
+offers the same bounded-memory path for generated data; `writeString()` builds
+the whole string.

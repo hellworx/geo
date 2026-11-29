@@ -11,9 +11,8 @@ GPX, GeoJSON, KML and KMZ.
 - No runtime Composer dependencies
 
 > **Status: refactor in progress.** The library is being rebuilt from scratch.
-> The previous implementation remains in `old.src/` and `old.test/` as a
-> reference and is not part of the build. The public API described below is the
-> target of the refactor, not a released feature yet. See `temp/Refactor.md`
+> The GPX and GeoJSON engines are implemented; KML and KMZ are next. The public
+> API described below is the target of the refactor. See `temp/Refactor.md`
 > for the phase plan.
 
 ## What it does
@@ -55,13 +54,14 @@ deliberate exchange-format subset.
 
 ```
 make test        # PHPUnit, strict flags
+make coverage    # coverage text/HTML report in test/results
 make lint        # php -l on src, test and examples
 make phpstan     # PHPStan level 6
 make examples    # run the CLI examples
 make check       # all of the above plus composer validate --strict
 ```
 
-There is no coverage gate.
+There is no coverage gate; `make coverage` is only a local report.
 
 ## Layout
 

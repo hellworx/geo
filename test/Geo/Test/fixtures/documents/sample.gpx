@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="hellworx/geodata tests" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Round trip sample</name>
+    <desc>Exercises every GPX family the library models.</desc>
+    <author>
+      <name>Jane Doe</name>
+      <email id="jane" domain="example.com"/>
+      <link href="https://example.com"><text>Jane</text></link>
+    </author>
+    <copyright author="Jane Doe"><year>2026</year><license>https://example.com/lic</license></copyright>
+    <link href="https://example.com/gpx"><text>Home</text><type>text/html</type></link>
+    <time>2026-01-01T08:00:00Z</time>
+    <keywords>geodata, sample</keywords>
+    <bounds minlat="50.0614" minlon="19.9372" maxlat="50.0660" maxlon="19.9600"/>
+  </metadata>
+  <wpt lat="50.0614" lon="19.9372">
+    <ele>219.0</ele>
+    <time>2026-01-01T08:00:00Z</time>
+    <magvar>12.5</magvar>
+    <geoidheight>-34.0</geoidheight>
+    <name>Main Square</name>
+    <cmt>comment</cmt>
+    <desc>description</desc>
+    <src>device</src>
+    <link href="https://example.com/wpt"/>
+    <sym>Marker</sym>
+    <type>poi</type>
+    <fix>3d</fix>
+    <sat>9</sat>
+    <hdop>0.9</hdop>
+    <vdop>1.1</vdop>
+    <pdop>1.4</pdop>
+    <ageofdgpsdata>2.5</ageofdgpsdata>
+    <dgpsid>7</dgpsid>
+    <extensions>
+      <v:colour xmlns:v="urn:vendor">red</v:colour>
+    </extensions>
+  </wpt>
+  <rte>
+    <name>Route</name>
+    <cmt>route comment</cmt>
+    <desc>route description</desc>
+    <src>planner</src>
+    <link href="https://example.com/route"/>
+    <number>3</number>
+    <type>route</type>
+    <extensions>
+      <v:colour xmlns:v="urn:vendor">blue</v:colour>
+    </extensions>
+    <rtept lat="50.0614" lon="19.9372"><ele>219.0</ele><name>Start</name></rtept>
+    <rtept lat="50.0660" lon="19.9600"><ele>230.0</ele><name>End</name></rtept>
+  </rte>
+  <trk>
+    <name>Morning walk</name>
+    <cmt>track comment</cmt>
+    <desc>track description</desc>
+    <src>watch</src>
+    <link href="https://example.com/track"/>
+    <number>4</number>
+    <type>walking</type>
+    <extensions>
+      <v:colour xmlns:v="urn:vendor">green</v:colour>
+    </extensions>
+    <trkseg>
+      <trkpt lat="50.0614" lon="19.9372">
+        <ele>219.0</ele>
+        <time>2026-01-01T08:00:00Z</time>
+        <magvar>12.5</magvar>
+        <geoidheight>-34.0</geoidheight>
+        <name>a</name>
+        <cmt>comment</cmt>
+        <desc>description</desc>
+        <src>device</src>
+        <link href="https://example.com/pt"/>
+        <sym>Marker</sym>
+        <type>point</type>
+        <fix>dgps</fix>
+        <sat>8</sat>
+        <hdop>1.0</hdop>
+        <vdop>1.2</vdop>
+        <pdop>1.5</pdop>
+        <ageofdgpsdata>1.5</ageofdgpsdata>
+        <dgpsid>7</dgpsid>
+        <extensions>
+          <gpxtpx:TrackPointExtension xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+            <gpxtpx:hr>120</gpxtpx:hr>
+            <gpxtpx:cad>70</gpxtpx:cad>
+          </gpxtpx:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="50.0620" lon="19.9400"><ele>221.0</ele><time>2026-01-01T08:05:00Z</time></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="50.0650" lon="19.9550"><ele>228.0</ele><time>2026-01-01T08:20:00Z</time></trkpt>
+      <trkpt lat="50.0660" lon="19.9600"><ele>230.0</ele><time>2026-01-01T08:25:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+  <extensions>
+    <v:colour xmlns:v="urn:vendor">black</v:colour>
+  </extensions>
+</gpx>

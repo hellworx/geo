@@ -16,15 +16,12 @@ GPS data between GPX, GeoJSON, KML and KMZ. The namespace is `Geo\`.
 
 The project is a deliberate rewrite of the former `GeoData` library:
 
-- `old.src/` and `old.test/` hold the previous implementation as a read-only
-  reference. They are gitignored and are **not** part of the build.
 - The new library lives in `src/` and `test/`.
 - `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
   updated, and stop after each completed phase for human review.
 
-Current state: Phase 0 (skeleton and guard rails) and Phase 1 (core model) are
-complete. The format engines are not implemented yet; the README describes the
-target API. Next: Phase 2, GPX 1.1.
+Current state: Phases 0-3 are complete (skeleton, core model, GPX 1.1,
+GeoJSON). Next: Phase 4, conversion mapping.
 
 ## Target layout
 
@@ -101,6 +98,7 @@ layout. Shared helpers and fixtures live under `test/Geo/Test/Support/` and
 
 ```
 make test        # PHPUnit with strict flags
+make coverage    # PHPUnit coverage report in test/results (not a gate)
 make lint        # php -l on src, test and examples
 make phpstan     # PHPStan level 6 on src
 make examples    # run CLI examples
