@@ -7,13 +7,12 @@ GPX, GeoJSON, KML and KMZ.
 - GPX 1.1 is the fidelity baseline, including extensions and vendor quirks
 - RFC 7946 GeoJSON is fully supported
 - KML and KMZ are exchange formats with a documented subset
-- Bounded-memory streaming for large GPX and GeoJSON files
+- Bounded-memory streaming for large GPX, GeoJSON, KML and KMZ files
 - No runtime Composer dependencies
 
-> **Status: refactor in progress.** The library is being rebuilt from scratch.
-> The GPX and GeoJSON engines are implemented; KML and KMZ are next. The public
-> API described below is the target of the refactor. See `temp/Refactor.md`
-> for the phase plan.
+> **Status: refactor in progress.** Phases 0-7 are complete: model, GPX,
+> GeoJSON, conversion, KML, KMZ and algorithms. Phase 8 (docs, examples and
+> cleanup) is next. See `temp/Refactor.md` for the phase plan.
 
 ## What it does
 

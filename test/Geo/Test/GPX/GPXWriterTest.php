@@ -406,13 +406,14 @@ final class GPXWriterTest extends TestCase
         $this->assertStringContainsString('creator="valid"', (string) $output);
     }
 
-    public function testWriterRejectsPlainGeoJsonFeaturesForNow(): void
+    public function testWriterMapsPlainGeoJsonPointToWaypoint(): void
     {
         $document = new Document();
         $document->addFeature(new \Geo\Model\Feature(new \Geo\Model\Geometry\Point(new Position(1.0, 2.0))));
 
-        $this->expectException(LogicException::class);
-        $this->writer->writeString($document);
+        $reloaded = $this->reader->readString($this->writer->writeString($document));
+
+        $this->assertCount(1, $this->waypoints($reloaded));
     }
 
     private function writeIncrementally(GPXWriter $writer, Document $document): void

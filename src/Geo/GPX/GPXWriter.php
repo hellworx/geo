@@ -8,6 +8,16 @@ use Geo\Exception\RuntimeException;
 use Geo\Model\Document;
 use Geo\Model\Extension\ExtensionBag;
 use Geo\Model\Extension\XmlTreeWriter;
+use Geo\Model\FeatureInterface;
+use Geo\Model\Geometry\Geometry;
+use Geo\Model\Geometry\GeometryCollection;
+use Geo\Model\Geometry\LineString;
+use Geo\Model\Geometry\MultiLineString;
+use Geo\Model\Geometry\MultiPoint;
+use Geo\Model\Geometry\MultiPolygon;
+use Geo\Model\Geometry\Point as GeometryPoint;
+use Geo\Model\Geometry\Polygon;
+use Geo\Model\Geometry\Position;
 use Geo\Model\GPS\Path;
 use Geo\Model\GPS\Point;
 use Geo\Model\GPS\Route;
@@ -398,33 +408,482 @@ final class GPXWriter implements WriterInterface
         if ($document->getMetadata() !== null) {
             $this->writeMetadata($document->getMetadata());
         }
+
+        $waypoints = [];
+        $routes = [];
+        $tracks = [];
+        /** @var array<string, array{track: Track, segments: array<int, TrackSegment>}> $trackGroups */
+        $trackGroups = [];
+        /** @var list<string> $groupOrder */
+        $groupOrder = [];
         foreach ($document->getFeatures() as $feature) {
             if ($feature instanceof Waypoint) {
-                $this->writeWaypoint($feature);
+                $waypoints[] = $feature;
             } elseif ($feature instanceof Route) {
-                $this->startRoute($feature);
-                foreach ($feature->getPoints() as $point) {
-                    $this->writeRoutePoint($point);
-                }
-                $this->endRoute();
+                $routes[] = $feature;
             } elseif ($feature instanceof Track) {
-                $this->startTrack($feature);
-                foreach ($feature->getSegments() as $segment) {
-                    $this->startSegment();
-                    foreach ($segment->getPoints() as $point) {
-                        $this->writeTrackPoint($point);
-                    }
-                    $this->endSegment($segment);
-                }
-                $this->endTrack();
+                $tracks[] = $feature;
             } else {
-                throw new LogicException(sprintf(
-                    'The GPX writer cannot serialize a %s; GPS features are required.',
-                    get_class($feature)
-                ));
+                $this->mapPlainFeature($feature, $waypoints, $routes, $tracks, $trackGroups, $groupOrder);
             }
         }
+
+        foreach ($groupOrder as $key) {
+            $group = $trackGroups[$key];
+            $segments = $group['segments'];
+            ksort($segments);
+            foreach ($segments as $segment) {
+                $group['track']->addSegment($segment);
+            }
+            $tracks[] = $group['track'];
+        }
+
+        foreach ($waypoints as $waypoint) {
+            $this->writeWaypoint($waypoint);
+        }
+        foreach ($routes as $route) {
+            $this->startRoute($route);
+            foreach ($route->getPoints() as $point) {
+                $this->writeRoutePoint($point);
+            }
+            $this->endRoute();
+        }
+        foreach ($tracks as $track) {
+            $this->startTrack($track);
+            foreach ($track->getSegments() as $segment) {
+                $this->startSegment();
+                foreach ($segment->getPoints() as $point) {
+                    $this->writeTrackPoint($point);
+                }
+                $this->endSegment($segment);
+            }
+            $this->endTrack();
+        }
         $this->writeExtensions($document->getExtensions());
+    }
+
+    /**
+     * Maps a GeoJSON feature into GPX waypoints, routes and tracks. Polygons
+     * and null geometries are skipped because GPX has no equivalent.
+     *
+     * @param list<Waypoint> $waypoints
+     * @param list<Route> $routes
+     * @param list<Track> $tracks
+     * @param array<string, array{track: Track, segments: array<int, TrackSegment>}> $trackGroups
+     * @param list<string> $groupOrder
+     */
+    private function mapPlainFeature(
+        FeatureInterface $feature,
+        array &$waypoints,
+        array &$routes,
+        array &$tracks,
+        array &$trackGroups,
+        array &$groupOrder
+    ): void {
+        $geometry = $feature->getGeometry();
+        if ($geometry === null) {
+            return;
+        }
+        $properties = $feature->getProperties() ?? new \stdClass();
+
+        if ($geometry instanceof GeometryCollection) {
+            foreach ($geometry->getGeometries() as $index => $child) {
+                $this->mapPlainGeometry(
+                    $child,
+                    $properties,
+                    $index,
+                    $waypoints,
+                    $routes,
+                    $tracks,
+                    $trackGroups,
+                    $groupOrder
+                );
+            }
+
+            return;
+        }
+
+        $this->mapPlainGeometry(
+            $geometry,
+            $properties,
+            0,
+            $waypoints,
+            $routes,
+            $tracks,
+            $trackGroups,
+            $groupOrder
+        );
+    }
+
+    /**
+     * @param list<Waypoint> $waypoints
+     * @param list<Route> $routes
+     * @param list<Track> $tracks
+     * @param array<string, array{track: Track, segments: array<int, TrackSegment>}> $trackGroups
+     * @param list<string> $groupOrder
+     */
+    private function mapPlainGeometry(
+        Geometry $geometry,
+        \stdClass $properties,
+        int $part,
+        array &$waypoints,
+        array &$routes,
+        array &$tracks,
+        array &$trackGroups,
+        array &$groupOrder
+    ): void {
+        $type = $this->stringProperty($properties, 'gpxType');
+
+        if ($geometry instanceof GeometryPoint) {
+            $position = $geometry->getPosition();
+            if ($position === null) {
+                return;
+            }
+            if ($type === 'route') {
+                $route = $this->routeFromPositions([$position], [$this->pointTime($properties, 0, $part)]);
+                $this->applyPathProperties($route, $properties);
+                $routes[] = $route;
+
+                return;
+            }
+            if ($type === 'track') {
+                $this->appendTrackSegment(
+                    $properties,
+                    [$position],
+                    [$this->pointTime($properties, 0, $part)],
+                    null,
+                    $tracks,
+                    $trackGroups,
+                    $groupOrder
+                );
+
+                return;
+            }
+
+            $waypoints[] = $this->waypointFromPosition($position, $properties);
+
+            return;
+        }
+
+        if ($geometry instanceof MultiPoint) {
+            foreach ($geometry->getPositions() as $index => $position) {
+                if ($type === 'route') {
+                    $route = $this->routeFromPositions([$position], [$this->pointTime($properties, $index)]);
+                    $this->applyPathProperties($route, $properties);
+                    $routes[] = $route;
+                } else {
+                    $waypoints[] = $this->waypointFromPosition($position, $properties, $index);
+                }
+            }
+
+            return;
+        }
+
+        if ($geometry instanceof LineString) {
+            if ($type === 'route') {
+                $route = $this->routeFromPositions(
+                    $geometry->getPositions(),
+                    $this->coordTimes($properties, count($geometry->getPositions()))
+                );
+                $this->applyPathProperties($route, $properties);
+                $routes[] = $route;
+
+                return;
+            }
+
+            $this->appendTrackSegment(
+                $properties,
+                $geometry->getPositions(),
+                $this->coordTimes($properties, count($geometry->getPositions()), $part),
+                $part,
+                $tracks,
+                $trackGroups,
+                $groupOrder
+            );
+
+            return;
+        }
+
+        if ($geometry instanceof MultiLineString) {
+            $lines = $geometry->getLineStrings();
+            if ($type === 'route') {
+                $positions = [];
+                $times = [];
+                foreach ($lines as $line) {
+                    $linePositions = $line->getPositions();
+                    $positions = array_merge($positions, $linePositions);
+                    $times = array_merge($times, $this->coordTimes($properties, count($linePositions)));
+                }
+                $route = $this->routeFromPositions($positions, $times);
+                $this->applyPathProperties($route, $properties);
+                $routes[] = $route;
+
+                return;
+            }
+
+            $offset = 0;
+            $track = null;
+            foreach ($lines as $index => $line) {
+                $positions = $line->getPositions();
+                $track = $this->appendTrackSegment(
+                    $properties,
+                    $positions,
+                    $this->coordTimes($properties, count($positions), $index, $offset),
+                    $part + $index,
+                    $tracks,
+                    $trackGroups,
+                    $groupOrder,
+                    $track
+                );
+                $offset += count($positions);
+            }
+
+            return;
+        }
+
+        // Polygons have no GPX representation.
+        if ($geometry instanceof Polygon || $geometry instanceof MultiPolygon) {
+            return;
+        }
+    }
+
+    /**
+     * @param list<Position> $positions
+     * @param list<string|null> $times
+     */
+    private function routeFromPositions(array $positions, array $times): Route
+    {
+        $route = new Route();
+        foreach ($positions as $index => $position) {
+            $point = new RoutePoint($position);
+            $time = $times[$index] ?? null;
+            if ($time !== null) {
+                $point->setTimeString($time);
+            }
+            $route->addPoint($point);
+        }
+
+        return $route;
+    }
+
+    private function waypointFromPosition(Position $position, \stdClass $properties, int $timeIndex = 0): Waypoint
+    {
+        $waypoint = new Waypoint($position);
+        $this->applyPointProperties($waypoint, $properties);
+        $time = $this->pointTime($properties, $timeIndex);
+        if ($time !== null) {
+            $waypoint->setTimeString($time);
+        }
+
+        return $waypoint;
+    }
+
+    /**
+     * Adds a line as a track segment. Features that share gpxTrack are merged
+     * into one track ordered by gpxSegment.
+     *
+     * @param list<Position> $positions
+     * @param list<string|null> $times
+     * @param list<Track> $tracks
+     * @param array<string, array{track: Track, segments: array<int, TrackSegment>}> $trackGroups
+     * @param list<string> $groupOrder
+     */
+    private function appendTrackSegment(
+        \stdClass $properties,
+        array $positions,
+        array $times,
+        ?int $part,
+        array &$tracks,
+        array &$trackGroups,
+        array &$groupOrder,
+        ?Track $track = null
+    ): ?Track {
+        $segment = new TrackSegment();
+        foreach ($positions as $index => $position) {
+            $point = new TrackPoint($position);
+            $time = $times[$index] ?? null;
+            if ($time !== null) {
+                $point->setTimeString($time);
+            }
+            $segment->addPoint($point);
+        }
+
+        $groupName = $this->stringProperty($properties, 'gpxTrack');
+        if ($groupName === null || $groupName === '') {
+            if ($track === null) {
+                $track = new Track();
+                $this->applyPathProperties($track, $properties);
+                $tracks[] = $track;
+            }
+            $track->addSegment($segment);
+
+            return $track;
+        }
+
+        if (!array_key_exists($groupName, $trackGroups)) {
+            $track = new Track();
+            $this->applyPathProperties($track, $properties);
+            if ($track->getName() === null && preg_match('/^track-\d+$/', $groupName) !== 1) {
+                $track->setName($groupName);
+            }
+            $trackGroups[$groupName] = ['track' => $track, 'segments' => []];
+            $groupOrder[] = $groupName;
+        }
+
+        $index = $this->integerProperty($properties, 'gpxSegment') ?? $part ?? 0;
+        $segments = &$trackGroups[$groupName]['segments'];
+        while (array_key_exists($index, $segments)) {
+            $index++;
+        }
+        $segments[$index] = $segment;
+
+        return null;
+    }
+
+    private function applyPathProperties(Path $path, \stdClass $properties): void
+    {
+        $name = $this->stringProperty($properties, 'name');
+        if ($name !== null) {
+            $path->setName($name);
+        }
+        $comment = $this->stringProperty($properties, 'cmt');
+        if ($comment !== null) {
+            $path->setComment($comment);
+        }
+        $description = $this->stringProperty($properties, 'desc');
+        if ($description !== null) {
+            $path->setDescription($description);
+        }
+        $source = $this->stringProperty($properties, 'src');
+        if ($source !== null) {
+            $path->setSource($source);
+        }
+        $number = $this->integerProperty($properties, 'number');
+        if ($number !== null) {
+            $path->setNumber($number);
+        }
+        $type = $this->stringProperty($properties, 'type');
+        if ($type !== null) {
+            $path->setType($type);
+        }
+        $this->applyLinks($path, $properties);
+    }
+
+    private function applyPointProperties(Point $point, \stdClass $properties): void
+    {
+        $name = $this->stringProperty($properties, 'name');
+        if ($name !== null) {
+            $point->setName($name);
+        }
+        $comment = $this->stringProperty($properties, 'cmt');
+        if ($comment !== null) {
+            $point->setComment($comment);
+        }
+        $description = $this->stringProperty($properties, 'desc');
+        if ($description !== null) {
+            $point->setDescription($description);
+        }
+        $source = $this->stringProperty($properties, 'src');
+        if ($source !== null) {
+            $point->setSource($source);
+        }
+        $symbol = $this->stringProperty($properties, 'sym');
+        if ($symbol !== null) {
+            $point->setSymbol($symbol);
+        }
+        $type = $this->stringProperty($properties, 'type');
+        if ($type !== null) {
+            $point->setType($type);
+        }
+        $this->applyLinks($point, $properties);
+    }
+
+    private function applyLinks(Path|Point $target, \stdClass $properties): void
+    {
+        if (!property_exists($properties, 'links') || !is_array($properties->links)) {
+            return;
+        }
+        foreach ($properties->links as $link) {
+            if (!is_array($link) || !isset($link['href']) || !is_string($link['href'])) {
+                continue;
+            }
+            $text = isset($link['text']) && is_string($link['text']) ? $link['text'] : null;
+            $type = isset($link['type']) && is_string($link['type']) ? $link['type'] : null;
+            $target->addLink(new Link($link['href'], $text, $type));
+        }
+    }
+
+    private function pointTime(\stdClass $properties, int $index, ?int $line = null): ?string
+    {
+        $times = $this->coordTimes($properties, $index + 1, $line);
+
+        return $times[$index] ?? $this->stringProperty($properties, 'time');
+    }
+
+    /**
+     * @return list<string|null>
+     */
+    private function coordTimes(\stdClass $properties, int $expected, ?int $line = null, int $offset = 0): array
+    {
+        if (!property_exists($properties, 'coordTimes')) {
+            return array_fill(0, $expected, null);
+        }
+        $value = $properties->coordTimes;
+        if (!is_array($value)) {
+            throw new InvalidArgumentException('GeoJSON coordTimes must be an array.');
+        }
+
+        if ($line !== null && $value !== [] && is_array($value[0])) {
+            $value = $value[$line] ?? [];
+        } elseif ($line !== null && count($value) !== $expected) {
+            $value = array_slice($value, $offset, $expected);
+        }
+
+        if (count($value) !== $expected) {
+            throw new InvalidArgumentException(sprintf(
+                'GeoJSON coordTimes has %d entries but the geometry has %d positions.',
+                count($value),
+                $expected
+            ));
+        }
+
+        $times = [];
+        foreach ($value as $time) {
+            if ($time !== null && !is_string($time)) {
+                throw new InvalidArgumentException('GeoJSON coordTimes entries must be strings or null.');
+            }
+            $times[] = $time;
+        }
+
+        return $times;
+    }
+
+    private function stringProperty(\stdClass $properties, string $name): ?string
+    {
+        if (!property_exists($properties, $name)) {
+            return null;
+        }
+
+        return is_string($properties->{$name}) ? $properties->{$name} : null;
+    }
+
+    private function integerProperty(\stdClass $properties, string $name): ?int
+    {
+        if (!property_exists($properties, $name)) {
+            return null;
+        }
+        $value = $properties->{$name};
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && preg_match('/^-?\d+$/', $value) === 1) {
+            return (int) $value;
+        }
+        if (is_float($value) && is_finite($value) && floor($value) === $value) {
+            return (int) $value;
+        }
+
+        return null;
     }
 
     private function writeMetadataElement(Metadata $metadata): void

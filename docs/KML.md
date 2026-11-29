@@ -1,109 +1,96 @@
 # KML and KMZ
 
 KML 2.2/2.3 (namespace `http://www.opengis.net/kml/2.2`) and the Google `gx`
-extension are read into a typed tree on the common document. KMZ is the ZIP
-packaging of a KML document plus resources.
+extension are supported as an exchange format for GPS data. KMZ is the ZIP
+packaging of a KML document plus optional resources.
 
-## Model
+`KMLReader` returns the same `Model\Document` as every other reader, and
+`KMLWriter` accepts it. There is no separate KML tree.
 
-`Model\Document::getKml()` returns `Model\Kml\KmlRoot` (`rootType = "KML"`),
-which holds the root namespace declarations, an optional
-`NetworkLinkControl`, and one or more features. Containers (`Document`,
-`Folder`) nest arbitrarily.
+## Mapping
 
-| Area | Classes |
+| KML | Model |
 |---|---|
-| Features | `Kml\Placemark`, `Kml\NetworkLink`, `Kml\GroundOverlay`, `Kml\ScreenOverlay`, `Kml\PhotoOverlay` |
-| Containers | `Kml\Document`, `Kml\Folder` |
-| Geometries | `Kml\Geometry\Point`, `LineString`, `LinearRing`, `Polygon`, `MultiGeometry`, `Model`, `GxTrack`, `GxMultiTrack`, `GxLatLonQuad` |
-| Styles | `Presentation\Style`, `StyleMap`, `Pair`, `IconStyle`, `LabelStyle`, `LineStyle`, `PolyStyle`, `BalloonStyle`, `ListStyle` |
-| Views/time/regions | `Presentation\Camera`, `LookAt`, `TimeStamp`, `TimeSpan`, `Region`, `LatLonAltBox`, `Lod` |
-| Other presentation | `Icon`, `ResourceLink`, `Vec2`, `HotSpot`, `Orientation`, `Scale`, `Location`, `ViewVolume`, `ImagePyramid` |
-| Extended data | `Model\Data\ExtendedData`, `Data`, `Schema`, `SchemaData`, `SimpleData`, `SimpleField`, `GxSimpleArrayField`, `GxSimpleArrayData` |
-| NetworkLinkControl/Update | `Kml\NetworkLinkControl`, `Update`, `UpdateGroup` |
-| Tours | `Kml\Tour`, `Playlist`, `FlyTo`, `AnimatedUpdate`, `TourControl`, `Wait`, `SoundCue`, `ViewerOptions` |
+| `Document` / `Folder` | flattened; nesting is not kept |
+| root `Document/name`, `description` | `Metadata` |
+| `Placemark` | `Model\Feature` |
+| `Placemark @id` | feature id |
+| `name`, `description`, `address` | properties |
+| `TimeStamp/when` | `properties.time` |
+| `TimeSpan/begin`, `end` | `properties.begin`, `properties.end` |
+| `ExtendedData/Data`, `SchemaData/SimpleData` | scalar properties |
+| `Point`, `LineString`, `LinearRing`, `Polygon`, `MultiGeometry` | GeoJSON geometries |
+| `gx:Track` | `LineString` (or `Point`) plus `properties.coordTimes` |
+| `gx:MultiTrack` | `MultiLineString` plus nested `properties.coordTimes` |
 
-Every typed object also models identity (`id`, `targetId`), common feature
-fields, and the relevant `gx` variants.
+A `gx:Track` is a line with one timestamp per coordinate, so a GPX track keeps
+its time through KML. A one-coordinate track becomes a `Point`, because GeoJSON
+has no one-position `LineString`.
 
-KML has its own geometry classes, because KML adds `extrude`, `tessellate` and
-`altitudeMode`, but they share `Model\Geometry\Position`. See
-[Model.md](Model.md#kml-tree).
+When a GPX document is written, each non-empty track segment becomes one
+`Placemark` with `gpxType`, `gpxTrack` and `gpxSegment` in `ExtendedData`.
+Reading it back and passing it to `GPXWriter` merges those placemarks into the
+original track. Route placemarks carry `gpxType = "route"` for the same reason.
 
-## Preservation
+## Lossiness
 
-Anything not modelled is kept as generic XML instead of being dropped:
+KML round-trips are intentionally lossy. Styles, style maps, overlays, tours,
+network links, regions, views, updates, schemas and vendor extensions are not
+modelled. `ExtendedData` values are kept as strings; arrays and objects are
+not written into KML. Coordinates written as `gx:coord` always carry an
+altitude (`0` when the source had none).
 
-- Unmodelled child markup goes into the owning object's `getUnknown()` bag and
-  is written back, including inside `Region`, `LatLonAltBox`, `Lod`,
-  `LatLonBox`, `Schema`, `Playlist` and tour primitives. KML only permits
-  foreign elements under `ExtendedData`; preservation elsewhere is a deliberate
-  deviation from the schema.
-- Atom `author`/`link` and xAL `AddressDetails` stay generic `XmlElement`
-  subtrees.
-- `description`, `BalloonStyle.text`, `linkSnippet` and tour descriptions are
-  mixed content; nested markup is kept without injected indentation.
+## Usage
 
-## Conventions
+```php
+use Geo\KML\KMLReader;
+use Geo\KML\KMLWriter;
 
-- Coordinates are `longitude,latitude[,altitude]`, whitespace separated;
-  extra ordinates are retained. Longitudes use `[-180, 180]`, latitudes
-  `[-90, 90]`.
-- `Presentation\Color` keeps the source `aabbggrr` digit order and offers
-  channel accessors plus `Color::fromRgba()`. A six-digit web colour is
-  accepted and written as the opaque `aabbggrr` equivalent.
-- KML 2.3 core-namespace `Track`, `MultiTrack`, `coord`, `angles`,
-  `SimpleArrayData`, `Tour` and `LatLonQuad` are read into the same models as
-  their gx spellings and written back with the `gx` prefix.
-- Partial dates (`yyyy`, `yyyy-mm`, `yyyy-mm-dd`) are preserved verbatim by
-  `Presentation\KmlTime`; complete timestamps expose `DateTimeImmutable` and
-  may omit the timezone (interpreted as UTC, as `xsd:dateTime` allows).
-- `gx:Track` keeps `when`, `gx:coord`, `gx:angles` and schema arrays as parallel
-  lists, exposed by `getWhens()`, `getCoords()`, `getAngles()` and
-  `getExtendedData()`.
-- There is no KML-to-GPS conversion in the library. KML data stays in the KML
-  tree; styles, views, regions, overlays, folders, tours and ExtendedData have
-  no GPS/GeoJSON counterpart, so any mapping belongs to the application.
+$document = (new KMLReader())->readFile('places.kml');
+(new KMLWriter())->writeFile($document, 'places-copy.kml');
+```
+
+Large KML files can be read one placemark at a time:
+
+```php
+foreach ((new KMLReader())->streamFeatures('big.kml') as $feature) {
+    // one Feature at a time
+}
+```
+
+`streamFeatures()` yields features only; document metadata is available through
+`readFile()` / `readString()`.
 
 ## KMZ
 
-A KMZ contains one main KML document and optional resources. The reader picks
-root `doc.kml`, then the first root-level `.kml` in lexical order, then the
-first nested `.kml`. It rejects:
+`KMZReader` opens the main KML entry through the `zip://` stream wrapper, so
+the archive is never extracted to disk. It picks the first root `doc.kml`,
+then the first root-level `.kml` in lexical order, then the first nested `.kml`.
+It rejects:
 
-- absolute paths, `..` segments and backslashes in entry names
+- absolute paths, `..` segments, backslashes and `#` in entry names
 - duplicate entries and encrypted entries
-- entry counts, entry sizes and total sizes above the configured caps
-- suspicious compression ratios
+- archives above the entry count, per-entry size, total size or compression
+  ratio limits (configurable in the `KMZReader` constructor)
 
-Nothing is extracted to disk. `Model\Data\ResourceRepository` is attached to
-`KmlRoot::getResources()` and reads entries lazily; `resolve()` maps relative
-hrefs (including percent-encoded ones) inside the archive and refuses to escape
-it. External HTTP(S) links stay external. This lazy behaviour applies to
-`readFile()`; `readString()` must materialize the archive in memory because its
-temporary backing file cannot outlive the call, subject to the configured size
-caps.
+`KMZWriter` stores one `doc.kml` plus explicitly supplied resources:
 
-`KMZWriter` stores the KML as `doc.kml` plus explicitly supplied resources in
-deterministic name order. The main entry name must end in `.kml`. Resource keys
-must match the hrefs used by the KML; links are never rewritten implicitly. A
-document read from KMZ copies its original resources when none are supplied.
-Usage, the resource API and the size caps are in [API.md](API.md#kmz-resources).
+```php
+use Geo\KMZ\KMZWriter;
+
+(new KMZWriter())->writeFile($document, 'tour.kmz', [
+    'images/icon.png' => '/path/to/icon.png',
+]);
+```
+
+Entry names must be safe relative paths. Resources are added in sorted order.
+A document read from KMZ does not copy its original resources automatically;
+pass any files the KML references explicitly.
 
 KMZ requires `ext-zip`; the rest of the library does not.
 
-## Security and limits
+## Security
 
-- `XMLReader` with `LIBXML_NONET`; DTDs rejected, entities never loaded,
-  `xsi:schemaLocation` never fetched.
-- Wrong root, trailing content, invalid numbers/booleans/colors, missing
-  required geometry and invalid timestamps raise
-  `GeoData\Exception\ParseException`. Full timestamps must match the XSD
-  dateTime form (seconds required) and be real calendar dates.
-- Output validates XML 1.0 characters and finite numbers.
-- Standard spellings are honoured: `Update/targetHref`, Schema field
-  `displayName` and `ItemIcon/href` are child elements; `refreshMode`
-  accepts `onChange`, `onInterval` and `onExpire`.
-- Elements in foreign namespaces are never consumed as core KML, even when
-  the local name matches.
-- No remote resource is ever fetched; links stay strings.
+Library code uses `XMLReader`/`XMLWriter` with `LIBXML_NONET`, rejects DTDs,
+never fetches schema locations and validates XML 1.0 characters on output.
+KML parsing rejects a wrong root namespace and trailing document content.
