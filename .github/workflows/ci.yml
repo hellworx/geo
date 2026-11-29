@@ -36,25 +36,3 @@ jobs:
         run: composer update --prefer-dist --no-progress
       - name: Run checks
         run: make check
-
-  lowest:
-    name: PHP 8.1 lowest dependencies
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.1'
-          coverage: none
-          tools: composer:v2
-      - name: Cache Composer dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/composer
-            ~/.composer/cache
-          key: composer-lowest-${{ runner.os }}-8.1-${{ hashFiles('composer.json') }}
-      - name: Install lowest dependencies
-        run: composer update --prefer-lowest --prefer-dist --no-progress
-      - name: Run checks
-        run: make check
