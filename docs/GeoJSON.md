@@ -1,29 +1,30 @@
 # GeoJSON (RFC 7946)
 
-## Mapping
+GeoJSON uses the shared [`Model\Document`, features and geometries](Model.md);
+it adds no format-specific tree.
 
-Objects are the shared [model classes](Model.md); GeoJSON adds no geometry types
-of its own.
+## Mapping
 
 | GeoJSON | Model |
 |---|---|
-| Geometry | `Model\Geometry\*` (Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, GeometryCollection) |
+| Geometry | `Model\Geometry\*` |
 | Feature | `Model\Feature` |
-| FeatureCollection | `Model\Document` (`rootType = "FeatureCollection"`) |
+| FeatureCollection | `Model\Document` with `rootType = "FeatureCollection"` |
 | `properties` | `Feature::getProperties()` (`stdClass` or `null`) |
-| `bbox` | `BoundingBox` on every object |
-| foreign members | extension bags on every object |
+| `bbox` | `BoundingBox` at document, feature or geometry level |
+| foreign members | document, feature and geometry foreign-member storage |
 
-Support includes geometry, Feature and FeatureCollection roots; nullable
-geometry and properties; string and numeric ids; nested property values;
-extra position ordinates; empty coordinate arrays; and an empty `Point`, which
-is modelled as `Geometry\Point(null)`.
+Supported roots are bare Geometry, Feature and FeatureCollection. Features may
+have a null geometry or null properties, string or numeric ids, nested property
+values, extra position ordinates and empty coordinate arrays. An empty GeoJSON
+point is `Geometry\Point(null)`.
 
-## Coordinates
+## Coordinates and bbox
 
 `Position` order is longitude, latitude, optional altitude, then extra
-ordinates. Bbox longitude axes are range checked; latitude axes must be in
-`[-90, 90]` order. Bbox dimensionality must match the contained geometry.
+ordinates. Bbox longitude axes are range-checked; latitude axes must be within
+`[-90, 90]` and ordered south to north. Bbox dimensionality must match the
+geometry, including document and incremental output.
 
 ## Validation
 
@@ -31,33 +32,65 @@ ordinates. Bbox longitude axes are range checked; latitude axes must be in
 - Feature properties must be an object or `null`.
 - Coordinates and bbox values must be JSON numbers, not numeric strings.
 - An explicit `"bbox": null` is rejected.
-- Foreign members inapplicable to a geometry type (e.g. `geometries` on a
-  Point) are preserved; defining members of another GeoJSON type are rejected.
+- Foreign members that are inapplicable to a geometry type are preserved;
+  defining members of another GeoJSON type are rejected.
 - Foreign names cannot overwrite standard members on output.
-
-Readers and writers apply the same structural rules: a LineString has two or
-more positions (an empty top-level LineString is allowed), and a linear ring
-has at least four positions and is closed. Empty rings, holes, lines and
-ringless polygons nested inside a non-empty geometry are rejected on both
-sides; only a completely empty top-level coordinate array is allowed. Writers
-correct polygon winding to the RFC 7946 right-hand rule, and
-`JSON_PRESERVE_ZERO_FRACTION` keeps integral coordinates readable as floats.
-Values that JSON cannot encode (non-finite numbers, malformed UTF-8, excessive
-nesting) are reported as `Geo\Exception\InvalidArgumentException`, not as
-a native `JsonException`.
+- A LineString has zero or at least two positions; one position is rejected.
+  A linear ring has at least four positions and is closed.
+- Empty rings, holes, lines and ringless polygons nested inside a non-empty
+  geometry are rejected on both sides. Only a completely empty top-level
+  coordinate array is allowed.
+- Writers correct polygon winding to the RFC 7946 right-hand rule and use
+  `JSON_PRESERVE_ZERO_FRACTION` for readable integral coordinates.
+- Values JSON cannot encode (non-finite numbers, malformed UTF-8, excessive
+  nesting) raise `Geo\Exception\InvalidArgumentException`, not a native
+  `JsonException`.
 
 `writeFile()` writes to a sibling temporary file and renames it into place, so
-a validation or I/O failure never truncates an existing destination; short
-writes are looped until the whole document is written.
+a validation or I/O failure never truncates an existing destination. Short
+writes are looped until the complete document is written.
+
+## GPS conversion properties
+
+GPX objects are written as ordinary features with extra properties:
+
+| GPX object | GeoJSON shape |
+|---|---|
+| waypoint | `Point`, `gpxType = "waypoint"`, optional one-entry `coordTimes` |
+| route | `Point`/`LineString`, `gpxType = "route"`, `coordTimes` |
+| track | one feature per non-empty segment, `gpxType = "track"`, `gpxTrack`, `gpxSegment` |
+| elevation | third coordinate |
+| point time | `coordTimes`, one entry per position |
+
+`gpxTrack` is collision-free: the first track may use its name, while duplicate
+names use `track-<index>`. Features sharing `gpxTrack` merge back into one GPX
+track ordered by `gpxSegment`. A one-point segment is a `Point` because GeoJSON
+has no one-position LineString. GPX point extensions are not represented in
+GeoJSON.
 
 ## Streaming
 
 `streamFeatures()` reads a FeatureCollection one feature at a time without
-holding the raw JSON and the decoded tree together; root metadata, bbox and
-foreign members are only available through `readFile()` / `readString()`. A
-root Feature yields one feature; a bare geometry yields none.
+holding the raw JSON and decoded tree together. Root metadata, bbox and foreign
+members are available only through `readFile()` / `readString()`. A root
+Feature yields one feature; a bare geometry is validated but yields no
+features. Streaming input is validated against the same JSON separator, value,
+root-type and feature rules as the full reader.
 
 Writing a FeatureCollection to a file is streamed feature by feature. The
-incremental API (`start()` / `writeFeature()` / `end()`, or `startString()`)
-offers the same bounded-memory path for generated data; `writeString()` builds
-the whole string.
+incremental API provides the same bounded-memory path for generated data:
+
+```php
+use Geo\GeoJSON\GeoJSONWriter;
+
+$writer = new GeoJSONWriter();
+$writer->start('features.geojson');
+foreach ($features as $feature) {
+    $writer->writeFeature($feature);
+}
+$writer->end();
+```
+
+`startString()` keeps the output in memory and `end()` returns it. Incremental
+file output is atomic: a failed write leaves an existing destination untouched.
+`writeString()` builds the whole string directly.

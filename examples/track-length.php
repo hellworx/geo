@@ -1,7 +1,7 @@
 <?php
 
-use GeoData\Algorithm\Statistics;
-use GeoData\GPX\GPXReader;
+use Geo\Algorithm\Statistics;
+use Geo\GPX\GPXReader;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 

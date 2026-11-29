@@ -1,6 +1,6 @@
 <?php
 
-use GeoData\GeoJSON\GeoJSONReader;
+use Geo\GeoJSON\GeoJSONReader;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 

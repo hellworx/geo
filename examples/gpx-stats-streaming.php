@@ -1,8 +1,8 @@
 <?php
 
-use GeoData\Algorithm\Distance;
-use GeoData\GPX\GPXReader;
-use GeoData\Model\GPS\TrackPoint;
+use Geo\Algorithm\Distance;
+use Geo\GPX\GPXReader;
+use Geo\Model\GPS\TrackPoint;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 

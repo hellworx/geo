@@ -1,12 +1,12 @@
 <?php
 
-use GeoData\GPX\GPXWriter;
-use GeoData\Model\Document;
-use GeoData\Model\GPS\Track;
-use GeoData\Model\GPS\TrackPoint;
-use GeoData\Model\GPS\TrackSegment;
-use GeoData\Model\Geometry\Position;
-use GeoData\Model\Metadata;
+use Geo\GPX\GPXWriter;
+use Geo\Model\Document;
+use Geo\Model\Geometry\Position;
+use Geo\Model\GPS\Track;
+use Geo\Model\GPS\TrackPoint;
+use Geo\Model\GPS\TrackSegment;
+use Geo\Model\Metadata;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -32,16 +32,17 @@ $segments = [
 
 $track = new Track();
 $track->setName('Evening stroll');
+$track->setType('walking');
 
 foreach ($segments as $points) {
     $segment = new TrackSegment();
     foreach ($points as [$position, $when]) {
         $point = new TrackPoint($position);
-        $point->setTime(new DateTimeImmutable($when));
+        $point->setTimeString($when);
         $segment->addPoint($point);
     }
     $track->addSegment($segment);
 }
-$document->addTrack($track);
+$document->addFeature($track);
 
 echo (new GPXWriter())->writeString($document);

@@ -17,10 +17,28 @@ lint:
 phpstan:
 	php vendor/bin/phpstan analyse --no-progress
 
-# The pre-refactor examples target the old GeoData namespace and are replaced
-# in Phase 8. Keep the target green in the meantime.
+# Every example is exercised. Generated files stay in a temporary directory.
 examples:
-	@echo "examples: pending Phase 8 (new Geo API)"
+	@tmp=$$(mktemp -d); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	set -e; \
+	php examples/read-gpx.php; \
+	php examples/read-geojson.php; \
+	php examples/read-kml.php; \
+	php examples/track-length.php; \
+	php examples/coordinates.php; \
+	php examples/create-gpx.php > "$$tmp/created.gpx"; \
+	php examples/gpx-to-geojson.php examples/data/sample.gpx "$$tmp/from-gpx.geojson"; \
+	php examples/geojson-to-gpx.php examples/data/sample.geojson "$$tmp/from-geojson.gpx"; \
+	php examples/gpx-to-geojson-stream.php examples/data/sample.gpx "$$tmp/stream.geojson"; \
+	php examples/gpx-simplify.php examples/data/sample.gpx "$$tmp/simplified.gpx" 1; \
+	php examples/gpx-stats-streaming.php examples/data/sample.gpx; \
+	if php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then \
+		php examples/kml-to-kmz.php examples/data/sample.kml "$$tmp/sample.kmz"; \
+		php examples/kmz-to-kml.php "$$tmp/sample.kmz" "$$tmp/sample.kml"; \
+	else \
+		echo "KMZ examples skipped: ext-zip is not available"; \
+	fi
 
 check: test lint phpstan examples
 	composer validate --strict

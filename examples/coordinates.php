@@ -1,7 +1,7 @@
 <?php
 
-use GeoData\Algorithm\CoordinateFormatter;
-use GeoData\Algorithm\CoordinateParser;
+use Geo\Algorithm\CoordinateFormatter;
+use Geo\Algorithm\CoordinateParser;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 

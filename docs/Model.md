@@ -1,137 +1,145 @@
 # Model
 
-`GeoData\Model\Document` is the single container every reader returns and every
-writer accepts. It mixes three groups of data:
+`Geo\Model\Document` is the single container every reader returns and every
+writer accepts. There is one feature list; GeoJSON features and GPX waypoints,
+routes and tracks all implement `FeatureInterface`.
 
-- generic features and geometry, used by GeoJSON and built by hand;
-- GPS objects (`Model\GPS\*`), used by GPX;
-- a typed KML tree (`Model\Kml\*`), hung off `Document::getKml()`.
-
-Readers only fill the parts their format has. Format specifics are in
-[GPX.md](GPX.md), [GeoJSON.md](GeoJSON.md) and [KML.md](KML.md); recipes for
-building and measuring documents are in [API.md](API.md#common-tasks).
+Format-specific mapping is documented in [GPX.md](GPX.md),
+[GeoJSON.md](GeoJSON.md) and [KML.md](KML.md).
 
 ## Document
 
-| Slot | Contents |
+| Member | Contents |
 |---|---|
-| `getCreator()`, `getVersion()` | GPX attributes |
-| `getMetadata()` | `Metadata`: name, description, author, copyright, links, time, keywords, bounds, extensions |
-| `getFeatures()` | `list<Feature>` |
-| `getContainers()` | `list<Container>`: named groups of features and nested containers |
-| `getWaypoints()`, `getRoutes()`, `getTracks()` | GPS objects |
-| `getGeometry()` | geometry root, for a GeoJSON document whose root is a bare geometry |
-| `getBoundingBox()` | `BoundingBox` |
-| `getForeignMembers()` | GeoJSON foreign members, `array<string, mixed>` |
-| `getExtensions()` | `ExtensionBag` for root-level GPX extensions |
-| `getRootType()` | `Feature`, `FeatureCollection`, `KML`, or a geometry type name |
-| `getKml()` | `KmlRoot` for documents read from KML or KMZ |
+| `getMetadata()` | optional `Metadata` |
+| `getFeatures()` | `list<FeatureInterface>`; the only feature collection |
+| `getGeometry()` | bare GeoJSON geometry root, or `null` |
+| `getRootType()` | `FeatureCollection`, `Feature`, a geometry type, or `null` |
+| `getBoundingBox()` | optional GeoJSON document bbox |
+| `getForeignMembers()` | decoded GeoJSON top-level foreign members |
+| `getCreator()`, `getVersion()` | GPX root attributes |
+| `getExtensions()` | root-level GPX `ExtensionBag` |
 
-Everything is added, never bulk replaced: `addFeature()`, `addContainer()`,
-`addWaypoint()`, `addRoute()`, `addTrack()`.
+Add data with `addFeature()`; replace the list with `setFeatures()`. A document
+is either feature-based or a bare GeoJSON geometry, never both. Writers default
+a document without `rootType` and without geometry to `FeatureCollection`.
 
-## Features, containers and geometry
-
-`Feature` carries an optional geometry, arbitrary `properties` (`stdClass` or
-`null`), an optional id and bbox, plus foreign members. `getProperty(name)`
-reads one property.
+## Feature contract
 
 ```php
-use GeoData\Model\Feature;
-use GeoData\Model\Geometry\Point;
-use GeoData\Model\Geometry\Position;
-
-$feature = new Feature(new Point(new Position(19.9372, 50.0614, 205.0)));
-$feature->setProperties((object) ['name' => 'Summit', 'elevation' => 205]);
-$feature->setId('summit-1');
+interface FeatureInterface
+{
+    public function getId(): mixed;
+    public function hasId(): bool;
+    public function getGeometry(): ?Geometry;
+    public function getProperties(): ?\stdClass;
+    public function getBoundingBox(): ?BoundingBox;
+}
 ```
 
-| Geometry | Holds |
-|---|---|
-| `Point` | one `Position` |
-| `MultiPoint` | list of positions |
-| `LineString` | list of positions (`Countable`) |
-| `LinearRing` | ring positions, `isClosed()` compares first and last |
-| `MultiLineString` | list of `LineString` |
-| `Polygon` | list of rings (`LinearRing` first is the outer one) |
-| `MultiPolygon` | list of `Polygon` |
-| `GeometryCollection` | list of `Geometry` |
-| `EmptyPoint` | GeoJSON's empty point, `[]` coordinates |
+`Model\Feature` is the concrete GeoJSON feature. Its constructor takes geometry,
+properties and an optional id. It adds `setId()`, `getProperty()`,
+`setProperties()`, bbox accessors and `getForeignMembers()` /
+`setForeignMember()`.
 
-`Position` is **longitude, latitude**, then optional altitude and extra
-ordinates. `Position::fromArray()` and `toArray()` map to GeoJSON arrays,
-`equals()` compares with an epsilon. Every geometry exposes `getBoundingBox()`,
-`getForeignMembers()` and `getType()`. `BoundingBox` holds the south-west corner
-followed by the north-east corner: `[west, south, east, north]`, or
-`[west, south, minAlt, east, north, maxAlt]` in 3D.
+`getProperties()` returns `null` when properties are absent, and an `stdClass`
+(possibly empty) when present. `getProperty()` returns `null` for both a missing
+property and an explicit JSON `null`; use `property_exists()` on the properties
+object to distinguish them.
+
+`GPS\Waypoint`, `GPS\Route` and `GPS\Track` implement the same contract and
+derive geometry and properties from their typed GPX fields.
+
+## Geometry
+
+| Type | Contents |
+|---|---|
+| `Point` | one `Position`, or `null` for GeoJSON's empty point |
+| `MultiPoint` | list of positions |
+| `LineString` | list of positions; empty at the root is allowed |
+| `LinearRing` | at least four positions, closed |
+| `MultiLineString` | list of `LineString` |
+| `Polygon` | list of `LinearRing`; the first ring is the exterior |
+| `MultiPolygon` | list of `Polygon` |
+| `GeometryCollection` | ordered list of geometries |
+
+`Position` is **longitude, latitude**, optional altitude, then extra ordinates.
+`toArray()` and `fromArray()` map it to and from GeoJSON arrays.
+
+`Geometry\BoundingBox` is `[west, south, east, north]`, or
+`[west, south, minAlt, east, north, maxAlt]` in 3D. It validates ranges and axis
+ordering. `Metadata\Bounds` is the GPX bounds value object and is latitude-first.
+
+Geometries carry an optional bbox and decoded foreign members. The model
+validates local structure: finite ordinates, ranges, closed rings, minimum
+positions and non-empty nested components where required. Format readers and
+writers validate bbox dimensions against their geometry.
 
 ## GPS objects
 
 ```
-Document
-├── Waypoint                  wpt
-├── Route                     rte
-│   └── RoutePoint            rtept
-└── Track                     trk
-    └── TrackSegment          trkseg
-        └── TrackPoint        trkpt
+Waypoint                 wpt
+Route                    rte
+└── RoutePoint           rtept
+Track                    trk
+└── TrackSegment         trkseg
+    └── TrackPoint       trkpt
 ```
 
-`Waypoint`, `RoutePoint` and `TrackPoint` extend `GPS\Point`, which carries the
-full `wptType`: position, time, magnetic variation, geoid height, name,
-comment, description, source, links, symbol, type, fix, satellite count,
-HDOP/VDOP/PDOP, DGPS age and station id, and an `ExtensionBag`. `Route` and
-`Track` extend `GPS\Path` (name, comment, description, source, links, number,
-type, extensions). `Track::addSegment()` keeps segments apart, which is how GPS
-gaps survive round-trips and distance calculations.
+`Waypoint`, `RoutePoint` and `TrackPoint` extend the abstract `GPS\Point`
+(base, not a geometry). It carries position, time as `DateTimeImmutable`, the
+original raw time string, magnetic variation, geoid height, name, comment,
+description, source, links, symbol, type, fix, satellite count, HDOP/VDOP/PDOP,
+DGPS age, DGPS station id and an `ExtensionBag`.
 
-```php
-use GeoData\Model\GPS\Track;
-use GeoData\Model\GPS\TrackPoint;
-use GeoData\Model\GPS\TrackSegment;
+`Route` and `Track` extend `GPS\Path`: name, comment, description, source,
+links, number, type and extensions.
 
-$track = new Track();
-$track->setName('Morning ride');
-$segment = new TrackSegment();
-$segment->addPoint(new TrackPoint(new Position(19.9372, 50.0614, 205.0)));
-$track->addSegment($segment);
-```
+`Track::addSegment()` keeps GPS gaps separate. Derived geometry becomes a
+`LineString`, `MultiLineString`, or a `GeometryCollection` when a one-point
+segment is present. Distance operations never bridge segments.
 
-Times are exposed twice: `getTime()` as `DateTimeImmutable` and `getTimeString()`
-as the original text, so unusual formatting survives a round-trip.
+`setTimeString()` validates XML dateTime text, preserves the original string and
+also parses it into `DateTimeImmutable`. `setTime()` does the reverse and clears
+the raw string. Setting a raw string again replaces the parsed value.
 
-## Extensions and unknown data
+## Metadata
 
-Unparsed XML is kept, not dropped. `XmlElement` is a namespace-aware node with
-attributes, namespace declarations, element or text children and `getText()`,
-`findChild()`, `getAttribute()`. `ExtensionBag` is an ordered list of them:
-`add()`, `all()`, `count()`, `isEmpty()`, `first()` and `findByNamespace()`.
-Bags live on the document, metadata, paths, points and track segments, and in
-KML as `getUnknown()` on objects that use `UnknownChildren`.
+`Metadata` holds GPX metadata plus a small format-neutral property bag:
 
-Matching is by namespace URI, never by prefix: `gpxtpx:hr` and `ns3:hr` are the
-same extension when the URIs match. GeoJSON instead keeps unknown JSON members
-in `getForeignMembers()` as decoded values.
+- name and description;
+- author (`Metadata\Person`);
+- copyright (`Metadata\Copyright`, including an xsd:gYear value);
+- links (`Metadata\Link`);
+- time as `DateTimeImmutable` and raw string;
+- keywords;
+- bounds (`Metadata\Bounds`);
+- extensions and arbitrary properties via `getProperty()` / `setProperty()`.
 
-## KML tree
+## Extensions
 
-`Document::getKml()` returns `KmlRoot`: the root element's namespace
-declarations and extra attributes, an optional `NetworkLinkControl`, the
-features below `kml`, and, for KMZ, a `ResourceRepository`. Containers
-(`Kml\Document`, `Kml\Folder`) nest features, styles, tours and schemas. The
-KML class map and preservation rules are in [KML.md](KML.md).
+Unknown GPX XML is preserved in document order:
 
-KML keeps its own geometry and point classes (`Kml\Geometry\Point`,
-`Kml\Geometry\LineString`, …) because KML adds `extrude`, `tessellate` and
-`altitudeMode`. They share `Model\Geometry\Position`. The library does not
-convert between the two trees; any mapping belongs to the application. KML and
-GPS data can coexist in the same document; each writer only reads its own part.
+- `XmlElement` is a namespace-aware element with attributes, namespace
+  declarations, text, CDATA, child elements and mixed content.
+- `XmlAttribute` represents an attribute with an optional namespace.
+- `ExtensionBag` is an ordered list: use `add()`, `all()`, `findByNamespace()`,
+  `first()`, `count()` and `isEmpty()`.
+- `XmlTreeReader` and `XmlTreeWriter` convert streamed XML to and from these
+  trees, matching by namespace URI rather than prefix.
+- `TrackPointExtension` is a convenience codec for Garmin heart rate, cadence
+  and air temperature.
+
+Bags live on the document, metadata, paths, points and track segments.
+GeoJSON foreign members are decoded JSON values instead; KML ExtendedData is
+kept as scalar feature properties.
 
 ## Conventions
 
-- Positions are longitude first, `Model\Bounds` is latitude first, KML `Color`
-  keeps the source `aabbggrr` digit order.
-- Writers validate strings for XML 1.0 characters and numbers for finiteness,
-  so invalid values fail at write time rather than producing unreadable output.
-- Model setters validate ranges and reject invalid enum-like values with
-  `Exception\InvalidArgumentException`.
+- No KML tree is stored on the document. KML and KMZ read into the shared
+  feature/geometry model.
+- Writers validate XML 1.0 strings and finite numbers, so invalid values fail
+  before producing unreadable output.
+- Setters reject invalid ranges and enum-like values with
+  `Geo\Exception\InvalidArgumentException`.
+- Library code uses `XMLReader`/`XMLWriter`, never DOM or SimpleXML.

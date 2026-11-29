@@ -20,9 +20,8 @@ The project is a deliberate rewrite of the former `GeoData` library:
 - `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
   updated, and stop after each completed phase for human review.
 
-Current state: Phases 0-7 and the review remediation are complete (skeleton,
-core model, GPX 1.1, GeoJSON, conversion, KML, KMZ, algorithms). Next: Phase 8,
-docs, examples and cleanup.
+Current state: Phases 0-7, the review remediation and Phase 8 (docs, examples,
+cleanup) are complete. Next: Phase 9, final acceptance.
 
 ## Target layout
 
@@ -47,6 +46,10 @@ src/Geo/
 Tests live in `test/Geo/Test/` (namespace `Tests\Geo\`) and mirror the source
 layout. Shared helpers and fixtures live under `test/Geo/Test/Support/` and
 `test/Geo/Test/fixtures/`.
+
+User documentation is `README.md` plus `docs/Model.md`, `docs/GPX.md`,
+`docs/GeoJSON.md` and `docs/KML.md`. Keep API recipes in the README and format
+mapping/limits in the guides; there is no separate general API guide.
 
 ## Conventions
 
@@ -119,10 +122,10 @@ or run `composer update` before `composer validate --strict`.
 - The suite runs strict: `--fail-on-warning`, `--fail-on-notice`,
   `--fail-on-deprecation`, `--fail-on-risky` and `--fail-on-incomplete`.
   Tests must assert something and must not emit PHP diagnostics.
-- Standards compliance is checked against the official schemas bundled
-  verbatim in `test/Geo/Test/fixtures/xsd/` (to be copied from the old suite).
-  Validation uses `DOMDocument::schemaValidate()` in tests only; library code
-  stays stream based.
+- Standards compliance is checked against the official schemas bundled in
+  `test/Geo/Test/fixtures/xsd/`. Validation uses
+  `DOMDocument::schemaValidate()` in tests only; library code stays stream
+  based.
 - Port the old GPX quirk regressions before changing GPX code: Garmin, Strava
   and Cluetrust extensions, arbitrary prefixes, QName attributes, mixed
   content, whitespace, sub-second times, `-180`/`+180`, writer reuse.

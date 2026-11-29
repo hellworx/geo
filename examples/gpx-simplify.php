@@ -1,12 +1,12 @@
 <?php
 
-use GeoData\Algorithm\Simplify;
-use GeoData\GPX\GPXReader;
-use GeoData\GPX\GPXWriter;
-use GeoData\Model\Document;
-use GeoData\Model\GPS\Path;
-use GeoData\Model\GPS\Track;
-use GeoData\Model\GPS\TrackSegment;
+use Geo\Algorithm\Simplify;
+use Geo\GPX\GPXReader;
+use Geo\GPX\GPXWriter;
+use Geo\Model\Document;
+use Geo\Model\GPS\Path;
+use Geo\Model\GPS\Track;
+use Geo\Model\GPS\TrackSegment;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -30,24 +30,21 @@ $output = new Document();
 $output->setCreator($source->getCreator() ?? 'hellworx/geodata');
 $output->setVersion($source->getVersion());
 $output->setMetadata($source->getMetadata());
-
-foreach ($source->getWaypoints() as $waypoint) {
-    $output->addWaypoint($waypoint);
-}
-foreach ($source->getRoutes() as $route) {
-    $output->addRoute($route);
-}
 foreach ($source->getExtensions()->all() as $extension) {
     $output->getExtensions()->add($extension);
 }
 
 $before = 0;
 $after = 0;
-foreach ($source->getTracks() as $sourceTrack) {
-    $track = new Track();
-    copyPath($sourceTrack, $track);
+foreach ($source->getFeatures() as $feature) {
+    if (!$feature instanceof Track) {
+        $output->addFeature($feature);
+        continue;
+    }
 
-    foreach ($sourceTrack->getSegments() as $sourceSegment) {
+    $track = new Track();
+    copyPath($feature, $track);
+    foreach ($feature->getSegments() as $sourceSegment) {
         $points = $sourceSegment->getPoints();
         $positions = [];
         foreach ($points as $point) {
@@ -69,7 +66,7 @@ foreach ($source->getTracks() as $sourceTrack) {
         }
         $track->addSegment($segment);
     }
-    $output->addTrack($track);
+    $output->addFeature($track);
 }
 
 (new GPXWriter())->writeFile($output, $argv[2]);
