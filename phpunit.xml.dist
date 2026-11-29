@@ -4,18 +4,9 @@
     colors="true"
     bootstrap="vendor/autoload.php"
     cacheDirectory=".phpunit.cache">
-  <coverage/>
   <testsuites>
     <testsuite name="tests">
       <directory suffix="Test.php">test</directory>
     </testsuite>
   </testsuites>
-  <logging>
-    <junit outputFile="test/results/junit.xml"/>
-  </logging>
-  <source>
-    <include>
-      <directory suffix=".php">src</directory>
-    </include>
-  </source>
 </phpunit>

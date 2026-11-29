@@ -11,123 +11,124 @@
 
 ## Project
 
-GeoData (`hellworx/geodata`) is a small, dependency free PHP library for
-geodata. PHP 8.1+, MIT, PSR-4. Spelling is `GeoData` everywhere.
+Geo (`hellworx/geo`) is a small, dependency-free PHP library for converting
+GPS data between GPX, GeoJSON, KML and KMZ. The namespace is `Geo\`.
 
-Implemented: agnostic model, GeoJSON, GPX 1.1 (extension preservation and
-bounded-memory streaming read/write), KML 2.2/2.3 with gx, KMZ (secure archive
-handling and lazy resources), and distance/coordinate/statistics/
-simplification algorithms.
+The project is a deliberate rewrite of the former `GeoData` library:
 
-The root `README.md` is the only readme and the entry point: it answers
-"what is this?", gives one short recipe per task, maps the guides and lists the
-guarantees, limitations and examples. `docs/` is deliberately short and holds
-the guides: `Model.md` the shared model, `API.md` common tasks plus
-readers/writers/streaming/algorithms, and `GPX.md`, `GeoJSON.md`, `KML.md` the
-format semantics (mapping, preservation, validation). Keep docs in sync with
-the code, document the public API only, and let PHPDoc stay the per-method
-reference; doc snippets must match real signatures.
+- `old.src/` and `old.test/` hold the previous implementation as a read-only
+  reference. They are gitignored and are **not** part of the build.
+- The new library lives in `src/` and `test/`.
+- `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
+  updated, and stop after each completed phase for human review.
 
-Examples are small and self-contained: the basics (`read-*`, `create-*`,
-`track-length`) read `examples/data/` and take no arguments and print
-human-readable text; tools take explicit input and output paths. Every example
-runs in `make examples`.
+Current state: Phase 0 (skeleton and guard rails) is complete; the model and
+format engines are not implemented yet. The README describes the target API.
 
-- Source: `src/GeoData` (namespace `GeoData\`)
-- Tests: `test/GeoData/Test` (namespace `Tests\GeoData\`), PHPUnit
-- Examples: `examples/`, sample data in `examples/data/`
-- Static analysis: PHPStan level 6 on `src`
-
-## Source layout
+## Target layout
 
 ```
-src/GeoData/
+src/Geo/
 ├── Algorithm/   Distance, CoordinateParser/Formatter, Statistics, Simplify
+├── Exception/   GeoException interface + concrete library exceptions
 ├── GeoJSON/     GeoJSONReader, GeoJSONWriter
-├── GPX/         GPXReader (full + stream), GPXWriter (full + incremental + apply)
+├── GPX/         GPXReader, GPXWriter
 ├── KML/         KMLReader, KMLWriter
 ├── KMZ/         KMZReader, KMZWriter
 ├── Model/
-│   ├── Kml/             AbstractObject/Feature/Container, features, geometries,
-│   │                    tours, updates, KmlRoot
-│   ├── Presentation/    styles, colors, views, time, regions, overlays, links
-│   ├── Data/            ExtendedData/Schema, ResourceRepository
-│   ├── Geometry/ GPS/   format-neutral geometry and GPX points
-│   └── Extension/       ExtensionBag, XmlElement, XmlTreeReader/Writer,
-│                        TrackPointExtension
-├── Exception/   GeoDataException (interface), RuntimeException, ParseException,
-│                ConvergenceException, InvalidArgumentException, LogicException
+│   ├── Document.php, Feature.php, FeatureInterface.php, Metadata.php
+│   ├── Metadata/   Bounds, Copyright, Link, Person
+│   ├── Extension/  ExtensionBag, XmlElement, XmlTreeReader/Writer
+│   ├── Geometry/   GeoJSON geometry types and Position
+│   └── GPS/        Point, Waypoint, Route, Track, TrackSegment, TrackPoint
 ├── ReaderInterface.php
 └── WriterInterface.php
 ```
 
-## Conventions and requirements
+Tests live in `test/Geo/Test/` (namespace `Tests\Geo\`) and mirror the source
+layout. Shared helpers and fixtures live under `test/Geo/Test/Support/` and
+`test/Geo/Test/fixtures/`.
 
-- PHP 8.1 is the floor: `readonly`, enums and other 8.1 syntax are allowed.
-- Exactly one reader and one writer class per format directory, named after
-  the format (`GPXReader`, `GPXWriter`, ...); no other classes and no
-  cross-format conversion. Readers implement `ReaderInterface`, writers
-  implement `WriterInterface`.
-- Throw only library exceptions from `GeoData\Exception`; never throw bare SPL
-  classes. `GeoDataException` is the common interface; concrete classes extend
-  their SPL counterparts (`InvalidArgumentException`, `LogicException`,
-  `RuntimeException`, plus `ParseException` and `ConvergenceException`
-  extending the library `RuntimeException`).
-- No third-party runtime Composer dependencies. `ext-json`, `ext-xmlreader`,
-  and `ext-xmlwriter` are required and declared; `ext-zip` is suggested and
-  required only for KMZ (`GeoData\KMZ\*` fails clearly without it).
-- Writers cannot rely on DOM/SimpleXML for whole documents; use
-  `XMLReader`/`XMLWriter`.
-- XML: `LIBXML_NONET`, reject DTDs, never fetch schema locations. Validate
-  XML 1.0 characters on output and reject trailing document content.
+## Conventions
+
+- PHP 8.1 is the floor.
+- Namespace `Geo\`; PSR-4 `"Geo\\": "src/Geo"`.
+- Format acronyms are always upper case in namespaces, classes and files:
+  `Geo\GPX\GPXReader`, `Geo\GeoJSON\GeoJSONWriter`, `Geo\KML\KMLReader`,
+  `Geo\KMZ\KMZReader`. Never `Gpx`, `Kml`, `Kmz` or `GeoJson`.
+- Exactly one reader and one writer class per format directory. No converters,
+  helpers or extra classes in `Geo/GPX`, `Geo/GeoJSON`, `Geo/KML`, `Geo/KMZ`.
+- Conversion happens through the shared model: every reader returns the same
+  `Document`, and every writer accepts it. There is no cross-format converter
+  class.
+- Throw only library exceptions from `Geo\Exception`. `GeoException` is the
+  common interface; concrete classes extend their SPL counterparts
+  (`InvalidArgumentException`, `LogicException`, `RuntimeException`, plus
+  `ParseException` and `ConvergenceException` extending the library
+  `RuntimeException`).
+- No third-party runtime Composer dependencies. `ext-json`, `ext-xmlreader`
+  and `ext-xmlwriter` are required; `ext-zip` is suggested and required only
+  for KMZ.
+- Library code must use `XMLReader`/`XMLWriter`, never DOM or SimpleXML.
+- XML: `LIBXML_NONET`, reject DTDs, never fetch schema locations, validate
+  XML 1.0 characters on output, reject trailing document content.
 - Extensions are matched by namespace URI, not prefix. Preserve unknown data,
-  mixed content, and namespace declarations needed by QName attributes.
+  mixed content and namespace declarations needed by QName attributes.
+- `Position` order is longitude, latitude.
 - Tracks keep segments separate; never bridge GPS gaps implicitly.
-- `Position` order is longitude, latitude. KML `Color` keeps `aabbggrr` order.
-- KML format-specific data lives on `Document::getKml()` (`Model\Kml\KmlRoot`).
-  Preserve unmodelled KML/gx children in `getUnknown()` bags; Atom/xAL subtrees
-  stay generic XML. KMZ resources are lazy and never extracted to disk.
-- GPX streaming yields `array{event: string, value: mixed}` events named by
-  `GPXReader` constants; `GPXWriter::apply()` replays them.
+- Large files: keep bounded-memory paths for GPX (`stream()` /
+  `start()/apply()/end()`), GeoJSON (`streamFeatures()` /
+  `start()/writeFeature()/end()`), KML and KMZ. A single enormous geometry is
+  still one in-memory feature; that limitation is documented.
 
-## Makefile targets
+## Model rules
+
+- `Document` is the single root: metadata, one `list<FeatureInterface>`,
+  optional bare geometry (GeoJSON root), root type, bbox, foreign members,
+  creator/version and root extensions.
+- `FeatureInterface` exposes id, geometry, properties and bbox.
+  `GeoJSON` features and `Model\GPS\Waypoint/Route/Track` all implement it, so
+  every writer can consume every reader output.
+- Geometry follows GeoJSON: Point, MultiPoint, LineString, LinearRing,
+  MultiLineString, Polygon, MultiPolygon, GeometryCollection.
+- GPX fidelity lives in `Model\GPS`: every `wptType` field is typed, plus
+  extensions at point, path, segment and root level.
+- KML keeps no typed tree. KML/KMZ are exchange formats; styles, overlays,
+  tours and network links are not modelled.
+
+## Commands
 
 ```
-make test            # PHPUnit (the full suite)
-make coverage        # PHPUnit HTML coverage -> test/results
-make coverage-gate   # PHPUnit with Clover coverage, then fail below COVERAGE_FLOOR
-make lint            # php -l on src, test and examples
-make phpstan         # PHPStan
-make examples        # run all CLI examples against sample data
-make check           # test + lint + phpstan + examples + composer validate --strict
+make test        # PHPUnit with strict flags
+make lint        # php -l on src, test and examples
+make phpstan     # PHPStan level 6 on src
+make examples    # run CLI examples
+make check       # test + lint + phpstan + examples + composer validate --strict
 ```
 
-CI (`.github/workflows/ci.yml`): a single job that runs `make check` and
-`make coverage-gate` on PHP 8.1-8.5 with Xdebug coverage. `make coverage` is
-local only. `composer.lock` is not committed, so CI installs with
-`composer update` to resolve dev dependencies per PHP version.
+There is no coverage gate: `coverage-gate`, `COVERAGE_FLOOR` and the CI
+coverage step were removed in Phase 0.
+
+CI (`.github/workflows/ci.yml`) runs `make check` on PHP 8.1-8.5.
+`composer.lock` is not committed; CI resolves dev dependencies per PHP
+version. If a local lock goes stale after a `composer.json` change, remove it
+or run `composer update` before `composer validate --strict`.
 
 ## Testing conventions
 
 - The suite runs strict: `--fail-on-warning`, `--fail-on-notice`,
-  `--fail-on-deprecation`, `--fail-on-risky` and `--fail-on-incomplete`, so new
-  tests must assert something and must not emit PHP diagnostics. The only
-  accepted skips are environment-dependent ones (encrypted ZIP entries, a host
-  without a usable `/dev/full`).
-- `COVERAGE_FLOOR` in the Makefile is the line-coverage floor. Raise it when the
-  suite covers more; never lower it to make a build pass.
-- Standards compliance is checked against the official schemas bundled verbatim
-  in `test/GeoData/Test/fixtures/xsd/` (see `README.md` there). Validation uses
-  `DOMDocument::schemaValidate()` in tests only: library code stays stream based
-  and never depends on `ext-dom` or on the schema files.
-- Cross-format tests share the valid documents in
-  `test/GeoData/Test/fixtures/documents/` (one file per format). Keep them
-  schema-valid and canonical, because the round-trip tests and the reader/writer
-  symmetry ledger both start from them.
-- Known defects that the suite must keep visible are pinned as a **ledger**: a
-  test asserts the current wrong behaviour with the id of its plan item, so the
-  test fails as soon as the defect is fixed and the entry must be promoted or
-  deleted. `RoundTripTest` and `WriterFaultTest` each have one; the KML writer
-  ordering ledger is gone now that its entries moved into the valid fixtures.
-  Test helpers live in `test/GeoData/Test/Support/` (non-`Test.php` suffix so
-  PHPUnit does not collect them).
+  `--fail-on-deprecation`, `--fail-on-risky` and `--fail-on-incomplete`.
+  Tests must assert something and must not emit PHP diagnostics.
+- Standards compliance is checked against the official schemas bundled
+  verbatim in `test/Geo/Test/fixtures/xsd/` (to be copied from the old suite).
+  Validation uses `DOMDocument::schemaValidate()` in tests only; library code
+  stays stream based.
+- Port the old GPX quirk regressions before changing GPX code: Garmin, Strava
+  and Cluetrust extensions, arbitrary prefixes, QName attributes, mixed
+  content, whitespace, sub-second times, `-180`/`+180`, writer reuse.
+- Cross-format tests assert geometry, names, elevation and `coordTimes`, and
+  document the fields that are intentionally lost.
+- Large-file tests run a subprocess with a fixed `memory_limit`; keep one fast
+  guard in the default suite and one >100 MB acceptance run.
+- `LibraryRulesTest` enforces the naming, directory, exception and
+  no-DOM/SimpleXML rules above.

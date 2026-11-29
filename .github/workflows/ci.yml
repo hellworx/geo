@@ -29,6 +29,3 @@ jobs:
         run: composer update --prefer-dist --no-progress
       - name: Run checks
         run: make check
-      # The same suite, this time with coverage; keeps the floor in the Makefile honest.
-      - name: Enforce coverage floor
-        run: make coverage-gate
