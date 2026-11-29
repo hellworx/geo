@@ -6,14 +6,13 @@ GPX, GeoJSON, KML and KMZ.
 - PHP 8.1+, MIT, PSR-4, namespace `Geo\`
 - One shared `Document` model; every reader output can be passed to every writer
 - GPX 1.1 is the fidelity baseline, including extensions and vendor quirks
-- RFC 7946 GeoJSON is fully supported
+- GeoJSON follows RFC 7946 with documented deviations (no antimeridian cutting)
 - KML and KMZ are exchange formats with a documented subset
 - Bounded-memory streaming for GPX, GeoJSON, KML and KMZ
 - No runtime Composer dependencies
 
-> **Status: complete.** Phases 0-9, the review remediation and final acceptance
-> are complete. The commit is intentionally held for human review. See
-> `temp/Refactor.md`.
+> **Status: stable.** The library is feature complete for the documented
+> formats. See `docs/` for format details, limits and intentional data loss.
 
 ## Install
 
@@ -177,20 +176,22 @@ echo CoordinateFormatter::format($position, CoordinateFormatter::DMS);
 ```
 
 `StatisticsResult` exposes counts, lengths, bounds, start/end time, moving and
-stopped time, elevation gain/loss and speed. See [Model.md](docs/Model.md) for
-the model and the format guides for mapping details.
+stopped time, elevation gain/loss and speed. See [Algorithms.md](docs/Algorithms.md)
+for formulas, units, limits and examples, [Model.md](docs/Model.md) for the
+model and the format guides for mapping details.
 
 ## Format limits
 
 - **GPX**: strict 1.1 output; arbitrary extension XML is preserved by
   namespace. Track segments stay separate.
 - **GeoJSON**: RFC 7946 geometry, Feature and FeatureCollection roots, bbox,
-  foreign members, winding correction and strict validation.
+  foreign members, winding correction and strict validation. No antimeridian
+  cutting; bbox dimensionality is strict.
 - **KML/KMZ**: exchange subset only. Styles, overlays, tours, network links,
-  regions, views and updates are not modelled. Feature IDs must be XML
-  NCName strings. Sparse interior point times cannot be represented by
-  `gx:Track`; the writer falls back to plain geometry rather than shifting
-  timestamps.
+  regions, views and updates are not modelled. Feature IDs must be ASCII NCName
+  strings. Sparse interior point times cannot be represented by `gx:Track`;
+  the writer falls back to plain geometry rather than shifting timestamps.
+  Extra position ordinates are dropped beyond altitude.
 - **KMZ**: safe relative entry names, archive security limits and optional
   resources. The archive path must not contain `#`.
 
@@ -200,7 +201,7 @@ the model and the format guides for mapping details.
 make test        # PHPUnit with strict flags
 make coverage    # local coverage report in test/results
 make lint        # php -l on src, test and examples
-make phpstan     # PHPStan level 6 on src
+make phpstan     # PHPStan level 8 on src
 make examples    # run every CLI example
 make check       # test + lint + phpstan + examples + composer validate
 ```

@@ -6,7 +6,9 @@ use Geo\Exception\InvalidArgumentException;
 use Geo\Exception\ParseException;
 use Geo\GPX\GPXReader;
 use Geo\Model\Document;
+use Geo\Model\Extension\ExtensionBag;
 use Geo\Model\Extension\TrackPointExtension;
+use Geo\Model\Extension\XmlElement;
 use Geo\Model\GPS\Route;
 use Geo\Model\GPS\Track;
 use Geo\Model\GPS\TrackPoint;
@@ -128,6 +130,17 @@ final class GPXReaderTest extends TestCase
         $parsed = TrackPointExtension::findIn($point->getExtensions());
         $this->assertNotNull($parsed);
         $this->assertSame(148, TrackPointExtension::heartRate($parsed));
+    }
+
+    public function testTrackPointExtensionFindInIgnoresOtherLocalNames(): void
+    {
+        $other = new XmlElement(TrackPointExtension::NAMESPACE, 'Other', 'gpxtpx');
+        $extension = TrackPointExtension::create(120);
+
+        $bag = new ExtensionBag([$other, $extension]);
+
+        $this->assertSame($extension, TrackPointExtension::findIn($bag));
+        $this->assertNull(TrackPointExtension::findIn(new ExtensionBag([$other])));
     }
 
     public function testAuthorLinksArePreserved(): void

@@ -21,11 +21,17 @@ final class KMZWriter implements WriterInterface
      */
     public function writeFile(Document $document, string $path, array $resources = []): void
     {
+        if (str_contains($path, '#')) {
+            throw new InvalidArgumentException(sprintf('A KMZ destination must not contain "#": "%s".', $path));
+        }
         if (!class_exists(\ZipArchive::class)) {
             throw new RuntimeException('KMZ support requires the zip extension.');
         }
 
-        $temporary = $this->temporaryFile();
+        // Keep the archive temp file next to the destination so the final
+        // rename stays on one filesystem; the intermediate KML can live in
+        // the system temp directory.
+        $temporary = $this->temporaryFile($path);
         $kml = $this->temporaryFile();
         try {
             (new KMLWriter())->writeFile($document, $kml);
@@ -33,6 +39,7 @@ final class KMZWriter implements WriterInterface
             if (!@rename($temporary, $path)) {
                 throw new RuntimeException(sprintf('Unable to replace KMZ file "%s".', $path));
             }
+            @chmod($path, 0666 & ~umask());
         } finally {
             @unlink($kml);
             if (@is_file($temporary)) {
@@ -113,9 +120,10 @@ final class KMZWriter implements WriterInterface
         }
     }
 
-    private function temporaryFile(): string
+    private function temporaryFile(?string $near = null): string
     {
-        $path = tempnam(sys_get_temp_dir(), 'geo-kmz-');
+        $directory = $near === null ? sys_get_temp_dir() : dirname($near);
+        $path = tempnam($directory, 'geo-kmz-');
         if ($path === false) {
             throw new RuntimeException('Unable to create a temporary KMZ file.');
         }

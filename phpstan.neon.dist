@@ -1,5 +1,5 @@
 parameters:
-    level: 6
+    level: 8
     # Floor from composer.json: analyse as PHP 8.1 on every runner.
     phpVersion: 80100
     paths:

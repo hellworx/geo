@@ -11,7 +11,7 @@ use Geo\Model\Metadata;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 $document = new Document();
-$document->setCreator('hellworx/geodata examples');
+$document->setCreator('hellworx/geo examples');
 
 $metadata = new Metadata();
 $metadata->setName('Evening stroll');

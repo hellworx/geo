@@ -195,6 +195,54 @@ final class KMLTest extends TestCase
         $this->assertSame('2026-01-01T10:04:00Z', $tracks[0]->getSegments()[1]->getPoints()[0]->getTimeString());
     }
 
+    public function testWaypointPlacemarksCarryGpxType(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Waypoint(new Position(1.0, 2.0)));
+
+        $xml = $this->writer->writeString($document);
+
+        $this->assertMatchesRegularExpression(
+            '#<Data name="gpxType">\s*<value>waypoint</value>#',
+            $xml
+        );
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+    }
+
+    public function testKmlDescriptionBecomesGpxDesc(): void
+    {
+        $kml = '<kml xmlns="' . self::NS . '"><Placemark><name>P</name>'
+            . '<description>Peak</description><Point><coordinates>1,2</coordinates></Point>'
+            . '</Placemark></kml>';
+
+        $gpx = (new GPXWriter())->writeString($this->reader->readString($kml));
+
+        $this->assertStringContainsString('<desc>Peak</desc>', $gpx);
+        $this->assertSame([], XmlSchemas::errors($gpx, XmlSchemas::gpx()));
+    }
+
+    public function testGpxDescBecomesKmlDescriptionWithoutDuplication(): void
+    {
+        $gpx = '<gpx version="1.1" creator="tests" xmlns="http://www.topografix.com/GPX/1/1">'
+            . '<wpt lat="1" lon="2"><name>P</name><desc>Peak</desc></wpt></gpx>';
+
+        $kml = $this->writer->writeString((new GPXReader())->readString($gpx));
+
+        $this->assertStringContainsString('<description>Peak</description>', $kml);
+        $this->assertStringNotContainsString('<Data name="desc">', $kml);
+        $this->assertSame([], XmlSchemas::errors($kml, XmlSchemas::kml()));
+    }
+
+    public function testGeoJsonDescriptionBecomesGpxDesc(): void
+    {
+        $geojson = '{"type":"Feature","geometry":{"type":"Point","coordinates":[2,1]},'
+            . '"properties":{"description":"Peak"}}';
+
+        $gpx = (new GPXWriter())->writeString((new GeoJSONReader())->readString($geojson));
+
+        $this->assertStringContainsString('<desc>Peak</desc>', $gpx);
+    }
+
     public function testGxMultiTrackWithOnePointSegmentConvertsToGpx(): void
     {
         $kml = '<kml xmlns="' . self::NS . '" xmlns:gx="' . self::GX . '"><Placemark><name>Multi</name>'
@@ -315,6 +363,86 @@ final class KMLTest extends TestCase
         }
     }
 
+    public function testWritesAtMostThreeCoordinateOrdinates(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(new Point(new Position(1.0, 2.0, 3.0, [4.0, 5.0]))));
+        $document->addFeature(new Feature(new LineString([
+            new Position(1.0, 2.0, 3.0, [4.0]),
+            new Position(5.0, 6.0),
+        ])));
+
+        $xml = $this->writer->writeString($document);
+
+        $this->assertStringContainsString('<coordinates>1.0,2.0,3.0</coordinates>', $xml);
+        $this->assertStringContainsString('<coordinates>1.0,2.0,3.0 5.0,6.0</coordinates>', $xml);
+        $this->assertStringNotContainsString('1.0,2.0,3.0,4.0', $xml);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+    }
+
+    public function testRejectsInvalidKmlTimeValues(): void
+    {
+        foreach ([
+            ['time', 'not-a-time'],
+            ['time', ''],
+            ['time', 123],
+            ['begin', 'not-a-time'],
+            ['end', '2026-02-30'],
+        ] as [$name, $value]) {
+            $document = new Document();
+            $document->addFeature(new Feature(
+                new Point(new Position(1.0, 2.0)),
+                (object) [$name => $value]
+            ));
+
+            try {
+                $this->writer->writeString($document);
+                $this->fail(sprintf('KML %s "%s" must be rejected.', $name, (string) $value));
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testAcceptsKmlDateAndGYearTimes(): void
+    {
+        foreach (['2026-01-02', '2026-01', '2026', '2026-01-02T03:04:05+01:00'] as $value) {
+            $document = new Document();
+            $document->addFeature(new Feature(
+                new Point(new Position(1.0, 2.0)),
+                (object) ['time' => $value]
+            ));
+
+            $xml = $this->writer->writeString($document);
+            $this->assertStringContainsString('<when>' . $value . '</when>', $xml);
+            $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        }
+    }
+
+    public function testRejectsInvalidCoordTimes(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+            (object) ['coordTimes' => ['not-a-time', '2026-01-01T00:00:00Z']]
+        ));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->writer->writeString($document);
+    }
+
+    public function testEmptyTimeElementsAreIgnoredOnRead(): void
+    {
+        $kml = '<kml xmlns="' . self::NS . '"><Document><Placemark>'
+            . '<TimeStamp><when>  </when></TimeStamp>'
+            . '<Point><coordinates>1,2</coordinates></Point>'
+            . '</Placemark></Document></kml>';
+
+        $document = $this->reader->readString($kml);
+        $this->assertNull($document->getFeatures()[0]->getProperty('time'));
+        $this->assertSame([], XmlSchemas::errors($this->writer->writeString($document), XmlSchemas::kml()));
+    }
+
     public function testInteriorNullTimesFallBackWithoutShifting(): void
     {
         $document = new Document();
@@ -354,6 +482,91 @@ final class KMLTest extends TestCase
 
         $feature = $this->reader->readString($xml)->getFeatures()[0];
         $this->assertSame($times, $feature->getProperty('coordTimes'));
+    }
+
+    public function testFlatCoordTimesOnMultiLineStringBecomeGxMultiTrack(): void
+    {
+        $times = [
+            '2026-01-01T00:00:00Z',
+            '2026-01-01T00:01:00Z',
+            '2026-01-01T00:02:00Z',
+            '2026-01-01T00:03:00Z',
+        ];
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new MultiLineString([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new LineString([new Position(5.0, 6.0), new Position(7.0, 8.0)]),
+            ]),
+            (object) ['coordTimes' => $times]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertStringContainsString('<gx:MultiTrack>', $xml);
+        $this->assertSame(4, substr_count($xml, '<when>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(MultiLineString::class, $feature->getGeometry());
+        $this->assertSame(
+            [[$times[0], $times[1]], [$times[2], $times[3]]],
+            $feature->getProperty('coordTimes')
+        );
+    }
+
+    public function testFlatCoordTimesOnGeometryCollectionAreSplitPerChild(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new GeometryCollection([
+                new LineString([new Position(1.0, 2.0), new Position(3.0, 4.0)]),
+                new Point(new Position(5.0, 6.0)),
+            ]),
+            (object) ['coordTimes' => [
+                '2026-01-01T00:00:00Z',
+                '2026-01-01T00:01:00Z',
+                '2026-01-01T00:02:00Z',
+            ]]
+        ));
+
+        $xml = $this->writer->writeString($document);
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
+        $this->assertSame(3, substr_count($xml, '<when>'));
+
+        $feature = $this->reader->readString($xml)->getFeatures()[0];
+        $this->assertInstanceOf(GeometryCollection::class, $feature->getGeometry());
+        $this->assertCount(2, $feature->getGeometry()->getGeometries());
+    }
+
+    public function testWriterNormalizesPolygonWinding(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(new Polygon([
+            new LinearRing([
+                new Position(0.0, 0.0),
+                new Position(0.0, 1.0),
+                new Position(1.0, 0.0),
+                new Position(0.0, 0.0),
+            ]),
+            new LinearRing([
+                new Position(0.2, 0.2),
+                new Position(0.4, 0.2),
+                new Position(0.3, 0.4),
+                new Position(0.2, 0.2),
+            ]),
+        ])));
+
+        $xml = $this->writer->writeString($document);
+
+        $this->assertMatchesRegularExpression(
+            '#<outerBoundaryIs>.*?<coordinates>0,0 1\.0,0 0,1\.0 0,0</coordinates>#s',
+            $xml
+        );
+        $this->assertMatchesRegularExpression(
+            '#<innerBoundaryIs>.*?<coordinates>0\.2,0\.2 0\.3,0\.4 0\.4,0\.2 0\.2,0\.2</coordinates>#s',
+            $xml
+        );
+        $this->assertSame([], XmlSchemas::errors($xml, XmlSchemas::kml()));
     }
 
     public function testTwoSameNamedGpxTracksStaySeparateThroughKml(): void
@@ -693,6 +906,29 @@ final class KMLTest extends TestCase
      * @param class-string<T> $class
      * @return list<T>
      */
+    public function testRejectsExcessiveContainerNesting(): void
+    {
+        $folders = str_repeat('<Folder>', 130) . str_repeat('</Folder>', 130);
+        $kml = '<kml xmlns="' . self::NS . '"><Document>' . $folders . '</Document></kml>';
+
+        $this->expectException(ParseException::class);
+        $this->expectExceptionMessage('container nesting exceeds');
+        $this->reader->readString($kml);
+    }
+
+    public function testRejectsExcessiveGeometryNesting(): void
+    {
+        $kml = '<kml xmlns="' . self::NS . '"><Placemark>'
+            . str_repeat('<MultiGeometry>', 130)
+            . '<Point><coordinates>1,2</coordinates></Point>'
+            . str_repeat('</MultiGeometry>', 130)
+            . '</Placemark></kml>';
+
+        $this->expectException(ParseException::class);
+        $this->expectExceptionMessage('geometry nesting exceeds');
+        $this->reader->readString($kml);
+    }
+
     private function features(Document $document, string $class): array
     {
         return array_values(array_filter(

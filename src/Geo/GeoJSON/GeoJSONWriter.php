@@ -38,6 +38,19 @@ final class GeoJSONWriter implements WriterInterface
         | JSON_PRESERVE_ZERO_FRACTION
         | JSON_THROW_ON_ERROR;
 
+    /** @var list<string> */
+    private const RESERVED_FEATURE_COLLECTION = [
+        'type', 'bbox', 'features', 'coordinates', 'geometries', 'geometry', 'properties',
+    ];
+    /** @var list<string> */
+    private const RESERVED_FEATURE = [
+        'type', 'bbox', 'geometry', 'properties', 'id', 'features', 'coordinates', 'geometries',
+    ];
+    /** @var list<string> */
+    private const RESERVED_GEOMETRY = [
+        'type', 'bbox', 'coordinates', 'geometries', 'features', 'geometry', 'properties',
+    ];
+
     /** @var resource|null */
     private $incrementalHandle = null;
     private ?string $incrementalPath = null;
@@ -54,6 +67,7 @@ final class GeoJSONWriter implements WriterInterface
 
     public function writeFile(Document $document, string $path): void
     {
+        $this->assertIncrementalClosed();
         // Write a sibling first and rename on success, so a validation or I/O
         // failure never truncates an existing destination.
         $temporary = $path . '.tmp.' . uniqid('', true);
@@ -102,7 +116,7 @@ final class GeoJSONWriter implements WriterInterface
             $this->write($handle, $first ? ']' : "\n]", $path);
 
             foreach ($document->getForeignMembers() as $name => $value) {
-                if (in_array((string) $name, ['type', 'bbox', 'features'], true)) {
+                if (in_array((string) $name, self::RESERVED_FEATURE_COLLECTION, true)) {
                     continue;
                 }
                 $this->write(
@@ -124,6 +138,7 @@ final class GeoJSONWriter implements WriterInterface
 
     public function writeString(Document $document): string
     {
+        $this->assertIncrementalClosed();
         $rootType = $this->rootType($document);
 
         if ($rootType === 'Feature') {
@@ -141,7 +156,7 @@ final class GeoJSONWriter implements WriterInterface
             }
             $this->applyBbox($object, $bbox);
             $object->features = iterator_to_array($this->featureObjects($document), false);
-            $this->applyForeignMembers($object, $document->getForeignMembers(), ['type', 'bbox', 'features']);
+            $this->applyForeignMembers($object, $document->getForeignMembers(), self::RESERVED_FEATURE_COLLECTION);
         } else {
             $geometry = $document->getGeometry();
             if ($geometry === null) {
@@ -155,8 +170,7 @@ final class GeoJSONWriter implements WriterInterface
                 $bbox = $geometry->getBoundingBox();
             }
             $this->applyBbox($object, $bbox);
-            $reserved = ['type', 'bbox', $geometry instanceof GeometryCollection ? 'geometries' : 'coordinates'];
-            $this->applyForeignMembers($object, $document->getForeignMembers(), $reserved);
+            $this->applyForeignMembers($object, $document->getForeignMembers(), self::RESERVED_GEOMETRY);
         }
 
         return $this->encode($object, 'GeoJSON document') . "\n";
@@ -456,12 +470,12 @@ final class GeoJSONWriter implements WriterInterface
             $object->id = $id;
         }
         $object->geometry = $geometry !== null ? $this->geometryToObject($geometry) : null;
-        $object->properties = $properties === null ? null : $this->propertiesToObject($properties);
+        $object->properties = $properties;
         if ($bbox !== null && $geometry !== null) {
             $this->assertBboxDimensions($bbox, $geometry);
         }
         $this->applyBbox($object, $bbox);
-        $this->applyForeignMembers($object, $foreign, ['type', 'id', 'geometry', 'properties', 'bbox']);
+        $this->applyForeignMembers($object, $foreign, self::RESERVED_FEATURE);
 
         return $object;
     }
@@ -658,11 +672,6 @@ final class GeoJSONWriter implements WriterInterface
         }
     }
 
-    private function propertiesToObject(?\stdClass $properties): mixed
-    {
-        return $properties;
-    }
-
     private function geometryToObject(Geometry $geometry): \stdClass
     {
         $object = new \stdClass();
@@ -708,11 +717,7 @@ final class GeoJSONWriter implements WriterInterface
             $this->assertBboxDimensions($bbox, $geometry);
         }
         $this->applyBbox($object, $bbox);
-        $this->applyForeignMembers(
-            $object,
-            $geometry->getForeignMembers(),
-            ['type', 'bbox', $geometry instanceof GeometryCollection ? 'geometries' : 'coordinates']
-        );
+        $this->applyForeignMembers($object, $geometry->getForeignMembers(), self::RESERVED_GEOMETRY);
 
         return $object;
     }

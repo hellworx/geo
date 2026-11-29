@@ -189,14 +189,16 @@ final class DistanceTest extends TestCase
         $document = new Document();
         $document->addFeature(new Feature($genericLine));
         $document->addFeature($track);
-        $document->setGeometry($bareLine);
 
-        $expected = Distance::lineString($genericLine)
-            + Distance::track($track)
-            + Distance::lineString($bareLine);
+        $expected = Distance::lineString($genericLine) + Distance::track($track);
 
         $this->assertEqualsWithDelta($expected, Distance::document($document), 1e-9);
         $this->assertGreaterThan(Distance::track($track), Distance::document($document));
+
+        $bare = new Document();
+        $bare->setGeometry($bareLine);
+        $this->assertSame([], $bare->getFeatures());
+        $this->assertEqualsWithDelta(Distance::lineString($bareLine), Distance::document($bare), 1e-9);
     }
 
     public function testDocumentIncludesRouteLengthOnce(): void

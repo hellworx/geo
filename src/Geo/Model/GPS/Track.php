@@ -2,6 +2,7 @@
 
 namespace Geo\Model\GPS;
 
+use Geo\Exception\InvalidArgumentException;
 use Geo\Model\FeatureInterface;
 use Geo\Model\Geometry\BoundingBox;
 use Geo\Model\Geometry\Geometry;
@@ -22,7 +23,16 @@ final class Track extends Path implements FeatureInterface
     public function __construct(array $segments = [])
     {
         parent::__construct();
-        foreach ($segments as $segment) {
+        /** @var array<int, mixed> $input */
+        $input = array_values($segments);
+        foreach ($input as $index => $segment) {
+            if (!$segment instanceof TrackSegment) {
+                throw new InvalidArgumentException(sprintf(
+                    'Track segment at index %d must be an instance of %s.',
+                    $index,
+                    TrackSegment::class
+                ));
+            }
             $this->addSegment($segment);
         }
     }

@@ -2,6 +2,7 @@
 
 namespace Geo\Model;
 
+use Geo\Exception\InvalidArgumentException;
 use Geo\Model\Extension\ExtensionBag;
 use Geo\Model\Geometry\BoundingBox;
 use Geo\Model\Geometry\Geometry;
@@ -52,6 +53,7 @@ final class Document
 
     public function addFeature(FeatureInterface $feature): void
     {
+        $this->geometry = null;
         $this->features[] = $feature;
     }
 
@@ -60,7 +62,22 @@ final class Document
      */
     public function setFeatures(array $features): void
     {
-        $this->features = array_values($features);
+        $features = array_values($features);
+        /** @var array<int, mixed> $input */
+        $input = $features;
+        foreach ($input as $index => $feature) {
+            if (!$feature instanceof FeatureInterface) {
+                throw new InvalidArgumentException(sprintf(
+                    'Document feature at index %d must be an instance of %s.',
+                    $index,
+                    FeatureInterface::class
+                ));
+            }
+        }
+        $this->features = $features;
+        if ($features !== []) {
+            $this->geometry = null;
+        }
     }
 
     public function getGeometry(): ?Geometry
@@ -71,6 +88,9 @@ final class Document
     public function setGeometry(?Geometry $geometry): void
     {
         $this->geometry = $geometry;
+        if ($geometry !== null) {
+            $this->features = [];
+        }
     }
 
     public function getRootType(): ?string

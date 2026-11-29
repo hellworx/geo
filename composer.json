@@ -2,7 +2,7 @@
     "name": "hellworx/geo",
     "description": "Geo is a small, dependency free PHP library for converting GPS data between GPX, GeoJSON, KML and KMZ",
     "type": "library",
-    "homepage": "https://github.com/hellworx/geodata",
+    "homepage": "https://github.com/hellworx/geo",
     "license": "MIT",
     "authors": [
         {
@@ -13,8 +13,8 @@
     ],
     "support": {
         "email": "lukasz@cepowski.com",
-        "source": "https://github.com/hellworx/geodata",
-        "issues": "https://github.com/hellworx/geodata/issues"
+        "source": "https://github.com/hellworx/geo",
+        "issues": "https://github.com/hellworx/geo/issues"
     },
     "keywords": ["gps", "gpx", "geojson", "kml", "kmz", "gis"],
     "require": {

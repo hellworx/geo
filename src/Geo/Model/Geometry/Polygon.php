@@ -15,7 +15,16 @@ final class Polygon extends Geometry
     public function __construct(array $rings)
     {
         $rings = array_values($rings);
-        foreach ($rings as $ring) {
+        /** @var array<int, mixed> $input */
+        $input = $rings;
+        foreach ($input as $index => $ring) {
+            if (!$ring instanceof LinearRing) {
+                throw new InvalidArgumentException(sprintf(
+                    'Polygon ring at index %d must be an instance of %s.',
+                    $index,
+                    LinearRing::class
+                ));
+            }
             if ($ring->count() === 0) {
                 throw new InvalidArgumentException('A GeoJSON Polygon ring must not be empty.');
             }

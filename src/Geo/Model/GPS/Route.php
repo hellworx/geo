@@ -2,6 +2,7 @@
 
 namespace Geo\Model\GPS;
 
+use Geo\Exception\InvalidArgumentException;
 use Geo\Model\FeatureInterface;
 use Geo\Model\Geometry\BoundingBox;
 use Geo\Model\Geometry\Geometry;
@@ -20,7 +21,16 @@ final class Route extends Path implements FeatureInterface
     public function __construct(array $points = [])
     {
         parent::__construct();
-        foreach ($points as $point) {
+        /** @var array<int, mixed> $input */
+        $input = array_values($points);
+        foreach ($input as $index => $point) {
+            if (!$point instanceof RoutePoint) {
+                throw new InvalidArgumentException(sprintf(
+                    'Route point at index %d must be an instance of %s.',
+                    $index,
+                    RoutePoint::class
+                ));
+            }
             $this->addPoint($point);
         }
     }

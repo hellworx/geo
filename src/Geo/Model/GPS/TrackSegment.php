@@ -2,6 +2,7 @@
 
 namespace Geo\Model\GPS;
 
+use Geo\Exception\InvalidArgumentException;
 use Geo\Model\Extension\ExtensionBag;
 
 final class TrackSegment
@@ -16,7 +17,16 @@ final class TrackSegment
     public function __construct(array $points = [])
     {
         $this->extensions = new ExtensionBag();
-        foreach ($points as $point) {
+        /** @var array<int, mixed> $input */
+        $input = array_values($points);
+        foreach ($input as $index => $point) {
+            if (!$point instanceof TrackPoint) {
+                throw new InvalidArgumentException(sprintf(
+                    'TrackSegment point at index %d must be an instance of %s.',
+                    $index,
+                    TrackPoint::class
+                ));
+            }
             $this->addPoint($point);
         }
     }

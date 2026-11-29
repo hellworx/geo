@@ -251,16 +251,38 @@ final class KMZTest extends TestCase
         }
     }
 
-    public function testRejectsArchivePathContainingHash(): void
+    public function testWriterRejectsDestinationContainingHash(): void
     {
         $directory = sys_get_temp_dir() . '/geo-kmz-hash-' . uniqid('', true);
         $this->assertTrue(mkdir($directory));
         $path = $directory . '/doc#1.kmz';
 
         try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessage('must not contain "#"');
             (new KMZWriter())->writeFile($this->document(), $path);
-            $this->expectException(ParseException::class);
-            (new KMZReader())->readFile($path);
+        } finally {
+            $this->assertFileDoesNotExist($path);
+            @rmdir($directory);
+        }
+    }
+
+    public function testWriterCreatesArchiveBesideDestinationAndCleansUp(): void
+    {
+        $directory = sys_get_temp_dir() . '/geo-kmz-dir-' . uniqid('', true);
+        $this->assertTrue(mkdir($directory));
+        $path = $directory . '/doc.kmz';
+
+        try {
+            (new KMZWriter())->writeFile($this->document(), $path);
+
+            $this->assertFileExists($path);
+            $this->assertTrue(is_readable($path));
+            $this->assertSame(
+                ['doc.kmz'],
+                array_values(array_diff(scandir($directory) ?: [], ['.', '..']))
+            );
+            $this->assertCount(3, (new KMZReader())->readFile($path)->getFeatures());
         } finally {
             @unlink($path);
             @rmdir($directory);

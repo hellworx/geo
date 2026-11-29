@@ -125,6 +125,56 @@ final class GPXWriterTest extends TestCase
         }
     }
 
+    public function testFailedWritePreservesExistingFile(): void
+    {
+        $document = $this->reader->readString($this->coreDocument());
+        $path = tempnam(sys_get_temp_dir(), 'geo-gpx-');
+        $this->assertNotFalse($path);
+
+        try {
+            $this->writer->writeFile($document, $path);
+            $before = file_get_contents($path);
+            $this->assertIsString($before);
+
+            $invalid = new Document();
+            $waypoint = new Waypoint(new Position(1.0, 2.0));
+            $waypoint->setName("\xC3\x28");
+            $invalid->addFeature($waypoint);
+
+            try {
+                $this->writer->writeFile($invalid, $path);
+                $this->fail('Expected the invalid document to be rejected.');
+            } catch (InvalidArgumentException) {
+            }
+
+            $this->assertSame($before, file_get_contents($path));
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testIncrementalWriteReplacesFileOnlyAtEnd(): void
+    {
+        $document = $this->reader->readString($this->coreDocument());
+        $path = tempnam(sys_get_temp_dir(), 'geo-gpx-');
+        $this->assertNotFalse($path);
+
+        try {
+            $this->writer->writeFile($document, $path);
+            $before = file_get_contents($path);
+
+            $this->writer->start($path);
+            $this->writer->writeWaypoint(new Waypoint(new Position(1.0, 2.0)));
+            $this->assertSame($before, file_get_contents($path));
+
+            $this->writer->end();
+            $reloaded = $this->reader->readFile($path);
+            $this->assertCount(1, $this->waypoints($reloaded));
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testWriterOutputValidatesAgainstGpxSchema(): void
     {
         $document = $this->reader->readString($this->coreDocument());

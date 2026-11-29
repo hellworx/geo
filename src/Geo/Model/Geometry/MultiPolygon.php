@@ -15,7 +15,16 @@ final class MultiPolygon extends Geometry
     public function __construct(array $polygons)
     {
         $polygons = array_values($polygons);
-        foreach ($polygons as $polygon) {
+        /** @var array<int, mixed> $input */
+        $input = $polygons;
+        foreach ($input as $index => $polygon) {
+            if (!$polygon instanceof Polygon) {
+                throw new InvalidArgumentException(sprintf(
+                    'MultiPolygon polygon at index %d must be an instance of %s.',
+                    $index,
+                    Polygon::class
+                ));
+            }
             if ($polygon->getRings() === []) {
                 throw new InvalidArgumentException('A GeoJSON MultiPolygon polygon needs at least one ring.');
             }

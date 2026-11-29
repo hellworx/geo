@@ -70,6 +70,8 @@ final class GPXWriter implements WriterInterface
 
     private ?\XMLWriter $writer = null;
     private bool $memory = false;
+    private ?string $targetPath = null;
+    private ?string $temporaryPath = null;
     private int $stage = self::STAGE_START;
     private int $depth = 0;
     private bool $rootExtensionsWritten = false;
@@ -106,13 +108,7 @@ final class GPXWriter implements WriterInterface
     {
         $this->assertIdle();
         $this->assertValidString($creator, 'creator');
-        $writer = new \XMLWriter();
-        if (!@$writer->openURI($path)) {
-            throw new RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
-        }
-        $this->writer = $writer;
-        $this->memory = false;
-        $this->startGpx($creator);
+        $this->openFilePath($path, $creator);
     }
 
     /**
@@ -207,10 +203,12 @@ final class GPXWriter implements WriterInterface
 
         if ($this->memory) {
             $output = $writer->outputMemory(true);
+            $this->writer = null;
         } else {
             $writer->flush();
+            $this->writer = null;
+            $this->commitFile();
         }
-        $this->writer = null;
 
         return $output;
     }
@@ -346,13 +344,41 @@ final class GPXWriter implements WriterInterface
     {
         $this->assertIdle();
         $this->validateDocument($document);
+        $this->openFilePath($path, $document->getCreator());
+    }
+
+    /**
+     * Opens a sibling temporary file for the destination path. The file is
+     * renamed over the destination by end(), so a failed write never
+     * truncates an existing GPX file.
+     */
+    private function openFilePath(string $path, ?string $creator): void
+    {
+        $temporary = $path . '.tmp.' . uniqid('', true);
         $writer = new \XMLWriter();
-        if (!@$writer->openURI($path)) {
+        if (!@$writer->openURI($temporary)) {
             throw new RuntimeException(sprintf('Unable to write GPX file "%s".', $path));
         }
         $this->writer = $writer;
         $this->memory = false;
-        $this->startGpx($document->getCreator());
+        $this->targetPath = $path;
+        $this->temporaryPath = $temporary;
+        $this->startGpx($creator);
+    }
+
+    private function commitFile(): void
+    {
+        $temporary = $this->temporaryPath;
+        $target = $this->targetPath;
+        $this->temporaryPath = null;
+        $this->targetPath = null;
+        if ($temporary === null || $target === null) {
+            return;
+        }
+        if (!@rename($temporary, $target)) {
+            @unlink($temporary);
+            throw new RuntimeException(sprintf('Unable to replace GPX file "%s".', $target));
+        }
     }
 
     private function openMemory(Document $document): void
@@ -791,7 +817,8 @@ final class GPXWriter implements WriterInterface
         if ($comment !== null) {
             $path->setComment($comment);
         }
-        $description = $this->stringProperty($properties, 'desc');
+        $description = $this->stringProperty($properties, 'desc')
+            ?? $this->stringProperty($properties, 'description');
         if ($description !== null) {
             $path->setDescription($description);
         }
@@ -820,7 +847,8 @@ final class GPXWriter implements WriterInterface
         if ($comment !== null) {
             $point->setComment($comment);
         }
-        $description = $this->stringProperty($properties, 'desc');
+        $description = $this->stringProperty($properties, 'desc')
+            ?? $this->stringProperty($properties, 'description');
         if ($description !== null) {
             $point->setDescription($description);
         }
@@ -1403,6 +1431,11 @@ final class GPXWriter implements WriterInterface
             }
             $this->writer = null;
         }
+        if ($this->temporaryPath !== null && @is_file($this->temporaryPath)) {
+            @unlink($this->temporaryPath);
+        }
+        $this->temporaryPath = null;
+        $this->targetPath = null;
         $this->tree = null;
         $this->stage = self::STAGE_START;
         $this->depth = 0;

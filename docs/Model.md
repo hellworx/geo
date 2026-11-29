@@ -5,7 +5,8 @@ writer accepts. There is one feature list; GeoJSON features and GPX waypoints,
 routes and tracks all implement `FeatureInterface`.
 
 Format-specific mapping is documented in [GPX.md](GPX.md),
-[GeoJSON.md](GeoJSON.md) and [KML.md](KML.md).
+[GeoJSON.md](GeoJSON.md) and [KML.md](KML.md). Distance, coordinate, simplify and
+statistics helpers are documented in [Algorithms.md](Algorithms.md).
 
 ## Document
 
@@ -21,8 +22,10 @@ Format-specific mapping is documented in [GPX.md](GPX.md),
 | `getExtensions()` | root-level GPX `ExtensionBag` |
 
 Add data with `addFeature()`; replace the list with `setFeatures()`. A document
-is either feature-based or a bare GeoJSON geometry, never both. Writers default
-a document without `rootType` and without geometry to `FeatureCollection`.
+is either feature-based or a bare GeoJSON geometry, never both: adding a
+feature clears the bare geometry, and setting a geometry clears the feature
+list. Writers default a document without `rootType` and without geometry to
+`FeatureCollection`.
 
 ## Feature contract
 
@@ -56,7 +59,7 @@ derive geometry and properties from their typed GPX fields.
 |---|---|
 | `Point` | one `Position`, or `null` for GeoJSON's empty point |
 | `MultiPoint` | list of positions |
-| `LineString` | list of positions; empty at the root is allowed |
+| `LineString` | list of positions; may be empty |
 | `LinearRing` | at least four positions, closed |
 | `MultiLineString` | list of `LineString` |
 | `Polygon` | list of `LinearRing`; the first ring is the exterior |
@@ -115,6 +118,10 @@ the raw string. Setting a raw string again replaces the parsed value.
 - keywords;
 - bounds (`Metadata\Bounds`);
 - extensions and arbitrary properties via `getProperty()` / `setProperty()`.
+
+The property bag is caller-owned. No reader populates it and no writer emits it;
+use format extensions or feature properties when a value must survive a
+conversion.
 
 ## Extensions
 

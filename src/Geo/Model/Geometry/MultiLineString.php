@@ -15,7 +15,16 @@ final class MultiLineString extends Geometry
     public function __construct(array $lineStrings)
     {
         $lineStrings = array_values($lineStrings);
-        foreach ($lineStrings as $lineString) {
+        /** @var array<int, mixed> $input */
+        $input = $lineStrings;
+        foreach ($input as $index => $lineString) {
+            if (!$lineString instanceof LineString) {
+                throw new InvalidArgumentException(sprintf(
+                    'MultiLineString line at index %d must be an instance of %s.',
+                    $index,
+                    LineString::class
+                ));
+            }
             if ($lineString->count() === 0) {
                 throw new InvalidArgumentException('A GeoJSON MultiLineString line must not be empty.');
             }

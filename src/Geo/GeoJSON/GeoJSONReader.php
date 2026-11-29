@@ -372,6 +372,11 @@ final class GeoJSONReader implements ReaderInterface
     {
         $type = $this->requireString($object, 'type');
         $this->rejectMembers($object, ['features', 'geometry', 'properties'], 'Geometry');
+        if ($type === 'GeometryCollection') {
+            $this->rejectMembers($object, ['coordinates'], 'GeometryCollection');
+        } else {
+            $this->rejectMembers($object, ['geometries'], sprintf('%s geometry', $type));
+        }
 
         try {
             $geometry = match ($type) {
@@ -440,7 +445,7 @@ final class GeoJSONReader implements ReaderInterface
             throw new ParseException('Coordinates must be an array.');
         }
 
-        return array_map(fn ($position) => $this->parsePosition($position), $coordinates);
+        return array_values(array_map(fn ($position) => $this->parsePosition($position), $coordinates));
     }
 
     private function parsePosition(mixed $coordinates): Position
@@ -483,7 +488,7 @@ final class GeoJSONReader implements ReaderInterface
             throw new ParseException('Coordinates must be an array.');
         }
 
-        return array_map(fn ($line) => new LineString($this->parseLine($line, false)), $coordinates);
+        return array_values(array_map(fn ($line) => new LineString($this->parseLine($line, false)), $coordinates));
     }
 
     /**
@@ -501,7 +506,7 @@ final class GeoJSONReader implements ReaderInterface
             throw new ParseException(sprintf('A GeoJSON %s needs at least one ring.', $context));
         }
 
-        return array_map(fn ($ring) => $this->parseRing($ring), $coordinates);
+        return array_values(array_map(fn ($ring) => $this->parseRing($ring), $coordinates));
     }
 
     private function parseRing(mixed $coordinates): LinearRing
@@ -523,10 +528,10 @@ final class GeoJSONReader implements ReaderInterface
             throw new ParseException('Coordinates must be an array.');
         }
 
-        return array_map(
+        return array_values(array_map(
             fn ($polygon) => new Polygon($this->parseRings($polygon, 'Polygon inside a MultiPolygon', false)),
             $coordinates
-        );
+        ));
     }
 
     private function requireCoordinates(\stdClass $object): mixed

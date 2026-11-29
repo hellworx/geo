@@ -537,7 +537,8 @@ final class GPXReader implements ReaderInterface
                 case 'time':
                     $rawTime = $this->text($reader);
                     $this->setTimeString($metadata, $rawTime);
-                    break;                case 'keywords':
+                    break;
+                case 'keywords':
                     $metadata->setKeywords($this->text($reader));
                     break;
                 case 'bounds':

@@ -74,6 +74,9 @@ final class XmlTreeWriter
     }
 
     /**
+     * @internal Kept as a narrow low-level entry point; library writers emit
+     *     extensions through {@see write()}.
+     *
      * @param array<string, string> $declared prefix to namespace URI already declared
      */
     public function writeElement(\XMLWriter $writer, XmlElement $element, array &$declared, string $fieldPrefix): void

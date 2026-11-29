@@ -4,15 +4,21 @@ namespace Tests\Geo\Model;
 
 use Geo\Exception\InvalidArgumentException;
 use Geo\Model\Document;
+use Geo\Model\Extension\ExtensionBag;
 use Geo\Model\Extension\XmlElement;
 use Geo\Model\Feature;
 use Geo\Model\FeatureInterface;
 use Geo\Model\Geometry\BoundingBox;
 use Geo\Model\Geometry\GeometryCollection;
+use Geo\Model\Geometry\MultiLineString;
+use Geo\Model\Geometry\MultiPoint;
+use Geo\Model\Geometry\MultiPolygon;
 use Geo\Model\Geometry\Point;
+use Geo\Model\Geometry\Polygon;
 use Geo\Model\Geometry\Position;
 use Geo\Model\GPS\Route;
 use Geo\Model\GPS\Track;
+use Geo\Model\GPS\TrackSegment;
 use Geo\Model\GPS\Waypoint;
 use Geo\Model\Metadata;
 use Geo\Model\Metadata\Bounds;
@@ -66,7 +72,7 @@ final class ModelTest extends TestCase
         }
     }
 
-    public function testDocumentHoldsTheSingleFeatureList(): void
+    public function testDocumentKeepsFeaturesOrBareGeometryButNotBoth(): void
     {
         $document = new Document();
         $metadata = new Metadata();
@@ -74,7 +80,6 @@ final class ModelTest extends TestCase
         $bbox = new BoundingBox([1.0, 2.0, 1.0, 2.0]);
         $document->setMetadata($metadata);
         $document->addFeature($feature);
-        $document->setGeometry(new GeometryCollection([]));
         $document->setRootType('FeatureCollection');
         $document->setBoundingBox($bbox);
         $document->setForeignMember('source', 'test');
@@ -83,13 +88,21 @@ final class ModelTest extends TestCase
 
         $this->assertSame($metadata, $document->getMetadata());
         $this->assertSame([$feature], $document->getFeatures());
-        $this->assertInstanceOf(GeometryCollection::class, $document->getGeometry());
+        $this->assertNull($document->getGeometry());
         $this->assertSame('FeatureCollection', $document->getRootType());
         $this->assertSame($bbox, $document->getBoundingBox());
         $this->assertSame(['source' => 'test'], $document->getForeignMembers());
         $this->assertSame('test-suite', $document->getCreator());
         $this->assertSame('1.1', $document->getVersion());
         $this->assertSame([], $document->getExtensions()->all());
+
+        $document->setGeometry(new GeometryCollection([]));
+        $this->assertSame([], $document->getFeatures());
+        $this->assertInstanceOf(GeometryCollection::class, $document->getGeometry());
+
+        $document->addFeature($feature);
+        $this->assertSame([$feature], $document->getFeatures());
+        $this->assertNull($document->getGeometry());
     }
 
     public function testMetadataKeepsRawTimeAndClearsItWhenTimeIsSet(): void
@@ -235,6 +248,64 @@ final class ModelTest extends TestCase
         $document->getExtensions()->add(new XmlElement('urn:test', 'extra'));
 
         $this->assertCount(1, $document->getExtensions()->all());
+    }
+
+    /**
+     * @return array<string, array{callable(): mixed, string}>
+     */
+    public static function invalidModelArrays(): array
+    {
+        return [
+            'document features' => [
+                static fn () => (new Document())->setFeatures([new \stdClass()]),
+                'Document feature at index 0',
+            ],
+            'geometry collection' => [
+                static fn () => new GeometryCollection([new \stdClass()]),
+                'GeometryCollection geometry at index 0',
+            ],
+            'multi point' => [
+                static fn () => new MultiPoint([new \stdClass()]),
+                'MultiPoint position at index 0',
+            ],
+            'multi line string' => [
+                static fn () => new MultiLineString([new \stdClass()]),
+                'MultiLineString line at index 0',
+            ],
+            'polygon' => [
+                static fn () => new Polygon([new \stdClass()]),
+                'Polygon ring at index 0',
+            ],
+            'multi polygon' => [
+                static fn () => new MultiPolygon([new \stdClass()]),
+                'MultiPolygon polygon at index 0',
+            ],
+            'route' => [
+                static fn () => new Route([new \stdClass()]),
+                'Route point at index 0',
+            ],
+            'track' => [
+                static fn () => new Track([new \stdClass()]),
+                'Track segment at index 0',
+            ],
+            'track segment' => [
+                static fn () => new TrackSegment([new \stdClass()]),
+                'TrackSegment point at index 0',
+            ],
+            'extension bag' => [
+                static fn () => new ExtensionBag([new \stdClass()]),
+                'ExtensionBag element at index 0',
+            ],
+        ];
+    }
+
+    /**
+     * @param callable(): mixed $factory
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidModelArrays')]
+    public function testRejectsInvalidModelArrayElements(callable $factory, string $message): void
+    {
+        $this->assertInvalid($factory, $message);
     }
 
     private function assertInvalid(callable $factory, string $message): void

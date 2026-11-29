@@ -1,6 +1,6 @@
 {
   "type": "FeatureCollection",
-  "generator": "hellworx/geodata examples",
+  "generator": "hellworx/geo examples",
   "features": [
     {
       "type": "Feature",

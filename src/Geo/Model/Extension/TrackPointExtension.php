@@ -2,7 +2,6 @@
 
 namespace Geo\Model\Extension;
 
-
 /**
  * Small codec/factory for the common Garmin TrackPointExtension v1 sensor
  * fields. The generic extension tree remains the source of truth.
@@ -28,7 +27,13 @@ final class TrackPointExtension
 
     public static function findIn(ExtensionBag $extensions): ?XmlElement
     {
-        return $extensions->findByNamespace(self::NAMESPACE)[0] ?? null;
+        foreach ($extensions->findByNamespace(self::NAMESPACE) as $element) {
+            if ($element->getLocalName() === 'TrackPointExtension') {
+                return $element;
+            }
+        }
+
+        return null;
     }
 
     public static function heartRate(XmlElement $extension): ?int

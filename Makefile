@@ -12,7 +12,7 @@ coverage:
 		--coverage-text --coverage-html $(COVERAGE_DIR)
 
 lint:
-	find src test examples -name '*.php' -print0 | xargs -0 -r -n1 php -l
+	find src test examples -name '*.php' -exec php -l {} \;
 
 phpstan:
 	php vendor/bin/phpstan analyse --no-progress

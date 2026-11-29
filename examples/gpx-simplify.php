@@ -27,7 +27,7 @@ if (!is_finite($tolerance) || $tolerance < 0) {
 
 $source = (new GPXReader())->readFile($argv[1]);
 $output = new Document();
-$output->setCreator($source->getCreator() ?? 'hellworx/geodata');
+$output->setCreator($source->getCreator() ?? 'hellworx/geo');
 $output->setVersion($source->getVersion());
 $output->setMetadata($source->getMetadata());
 foreach ($source->getExtensions()->all() as $extension) {

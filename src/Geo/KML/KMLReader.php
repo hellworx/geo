@@ -31,6 +31,9 @@ final class KMLReader implements ReaderInterface
     public const NS = 'http://www.opengis.net/kml/2.2';
     public const GX = 'http://www.google.com/kml/ext/2.2';
 
+    private const MAX_CONTAINER_DEPTH = 128;
+    private const MAX_GEOMETRY_DEPTH = 64;
+
     public function readFile(string $path): Document
     {
         $reader = new \XMLReader();
@@ -150,6 +153,12 @@ final class KMLReader implements ReaderInterface
         bool $collectMetadata,
         int $rootDepth
     ): \Generator {
+        if ($depth - $rootDepth > self::MAX_CONTAINER_DEPTH) {
+            throw new ParseException(sprintf(
+                'KML container nesting exceeds %d levels.',
+                self::MAX_CONTAINER_DEPTH
+            ));
+        }
         if ($reader->isEmptyElement) {
             return;
         }
@@ -269,7 +278,8 @@ final class KMLReader implements ReaderInterface
                             break;
                         case 'TimeStamp':
                             $when = $this->childText($reader, 'when');
-                            if ($when !== null) {
+                            $when = $when === null ? null : trim($when);
+                            if ($when !== null && $when !== '') {
                                 $properties->time = $when;
                                 $hasProperties = true;
                             }
@@ -355,21 +365,27 @@ final class KMLReader implements ReaderInterface
     }
 
     /**
-     * @return array{geometry: Geometry|null, times: list<string|null>|list<list<string|null>>|null}
+     * @return array{geometry: Geometry|null, times: array<int, mixed>|null}
      */
-    private function readGeometry(\XMLReader $reader): array
+    private function readGeometry(\XMLReader $reader, int $level = 0): array
     {
+        if ($level > self::MAX_GEOMETRY_DEPTH) {
+            throw new ParseException(sprintf(
+                'KML geometry nesting exceeds %d levels.',
+                self::MAX_GEOMETRY_DEPTH
+            ));
+        }
         try {
-            return $this->readGeometryUnchecked($reader);
+            return $this->readGeometryUnchecked($reader, $level);
         } catch (InvalidArgumentException $exception) {
             throw new ParseException('Invalid KML geometry: ' . $exception->getMessage(), 0, $exception);
         }
     }
 
     /**
-     * @return array{geometry: Geometry|null, times: list<string|null>|list<list<string|null>>|null}
+     * @return array{geometry: Geometry|null, times: array<int, mixed>|null}
      */
-    private function readGeometryUnchecked(\XMLReader $reader): array
+    private function readGeometryUnchecked(\XMLReader $reader, int $level): array
     {
         if ($reader->namespaceURI === self::GX) {
             return match ($reader->localName) {
@@ -384,7 +400,7 @@ final class KMLReader implements ReaderInterface
             'LineString' => ['geometry' => $this->readLineString($reader), 'times' => null],
             'LinearRing' => ['geometry' => $this->readLinearRing($reader), 'times' => null],
             'Polygon' => ['geometry' => $this->readPolygon($reader), 'times' => null],
-            'MultiGeometry' => $this->readMultiGeometry($reader),
+            'MultiGeometry' => $this->readMultiGeometry($reader, $level),
             'Track' => $this->readTrack($reader),
             'MultiTrack' => $this->readMultiTrack($reader),
             default => ['geometry' => null, 'times' => null],
@@ -487,7 +503,7 @@ final class KMLReader implements ReaderInterface
     /**
      * @return array{geometry: GeometryCollection, times: list<array<int, mixed>|null>|null}
      */
-    private function readMultiGeometry(\XMLReader $reader): array
+    private function readMultiGeometry(\XMLReader $reader, int $level = 0): array
     {
         $geometries = [];
         $times = [];
@@ -505,7 +521,7 @@ final class KMLReader implements ReaderInterface
                     continue;
                 }
                 if ($reader->namespaceURI === self::NS) {
-                    $result = $this->readGeometry($reader);
+                    $result = $this->readGeometry($reader, $level + 1);
                     if ($result['geometry'] !== null) {
                         $geometries[] = $result['geometry'];
                         $times[] = $result['times'];
@@ -515,7 +531,7 @@ final class KMLReader implements ReaderInterface
                     $reader->namespaceURI === self::GX
                     && ($reader->localName === 'Track' || $reader->localName === 'MultiTrack')
                 ) {
-                    $result = $this->readGeometry($reader);
+                    $result = $this->readGeometry($reader, $level + 1);
                     if ($result['geometry'] !== null) {
                         $geometries[] = $result['geometry'];
                         $times[] = $result['times'];
@@ -820,9 +836,9 @@ final class KMLReader implements ReaderInterface
                 continue;
             }
             if ($reader->namespaceURI === self::NS && $reader->localName === 'begin') {
-                $begin = trim($this->text($reader));
+                $begin = $this->optionalTimeText($this->text($reader));
             } elseif ($reader->namespaceURI === self::NS && $reader->localName === 'end') {
-                $end = trim($this->text($reader));
+                $end = $this->optionalTimeText($this->text($reader));
             } else {
                 $this->skip($reader);
             }
@@ -831,8 +847,20 @@ final class KMLReader implements ReaderInterface
         return [$begin, $end];
     }
 
+    /**
+     * Empty time elements are treated as absent instead of round-tripping as
+     * invalid KML output.
+     */
+    private function optionalTimeText(string $value): ?string
+    {
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
+    }
+
     private function childText(\XMLReader $reader, string $localName): ?string
-    {        $depth = $reader->depth;
+    {
+        $depth = $reader->depth;
         $value = null;
         if ($reader->isEmptyElement) {
             return null;

@@ -17,29 +17,33 @@ GPS data between GPX, GeoJSON, KML and KMZ. The namespace is `Geo\`.
 The project is a deliberate rewrite of the former `GeoData` library:
 
 - The new library lives in `src/` and `test/`.
-- `temp/Refactor.md` is the phase plan. Work one phase at a time, keep the plan
-  updated, and stop after each completed phase for human review.
+- Work is tracked in `temp/Review.md`; keep it and the docs updated as code
+  changes land.
 
-Current state: Phases 0-9 and the review remediation are complete. Final
-acceptance passed; artificial line targets were removed by human decision and
-the commit is intentionally held for review.
+Current state: feature complete for the documented formats, with the review
+remediation phases applied. The code and docs are kept in sync; tests,
+PHPStan level 8 and the examples gate every change.
 
 ## Target layout
 
 ```
 src/Geo/
-├── Algorithm/   Distance, CoordinateParser/Formatter, Statistics, Simplify
+├── Algorithm/   CoordinateParser/Formatter, Distance, Simplify, Statistics
+│                and StatisticsResult
 ├── Exception/   GeoException interface + concrete library exceptions
 ├── GeoJSON/     GeoJSONReader, GeoJSONWriter
 ├── GPX/         GPXReader, GPXWriter
 ├── KML/         KMLReader, KMLWriter
 ├── KMZ/         KMZReader, KMZWriter
 ├── Model/
-│   ├── Document.php, Feature.php, FeatureInterface.php, Metadata.php
+│   ├── Document.php, Feature.php, FeatureInterface.php, Metadata.php,
+│   │   TimeString.php
 │   ├── Metadata/   Bounds, Copyright, Link, Person
-│   ├── Extension/  ExtensionBag, XmlElement, XmlTreeReader/Writer
-│   ├── Geometry/   GeoJSON geometry types and Position
-│   └── GPS/        Point, Waypoint, Route, Track, TrackSegment, TrackPoint
+│   ├── Extension/  ExtensionBag, TrackPointExtension, XmlAttribute,
+│   │                XmlElement, XmlTreeReader/Writer
+│   ├── Geometry/   GeoJSON geometry types, BoundingBox and Position
+│   └── GPS/        Point, Waypoint, Route, RoutePoint, Track, TrackSegment,
+│                   TrackPoint
 ├── ReaderInterface.php
 └── WriterInterface.php
 ```
@@ -49,8 +53,9 @@ layout. Shared helpers and fixtures live under `test/Geo/Test/Support/` and
 `test/Geo/Test/fixtures/`.
 
 User documentation is `README.md` plus `docs/Model.md`, `docs/GPX.md`,
-`docs/GeoJSON.md` and `docs/KML.md`. Keep API recipes in the README and format
-mapping/limits in the guides; there is no separate general API guide.
+`docs/GeoJSON.md`, `docs/KML.md` and `docs/Algorithms.md`. Keep API recipes in
+the README, algorithm semantics in `docs/Algorithms.md`, and format
+mapping/limits in the format guides; there is no separate general API guide.
 
 ## Conventions
 
@@ -105,7 +110,7 @@ mapping/limits in the guides; there is no separate general API guide.
 make test        # PHPUnit with strict flags
 make coverage    # PHPUnit coverage report in test/results (not a gate)
 make lint        # php -l on src, test and examples
-make phpstan     # PHPStan level 6 on src
+make phpstan     # PHPStan level 8 on src
 make examples    # run CLI examples
 make check       # test + lint + phpstan + examples + composer validate --strict
 ```

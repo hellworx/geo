@@ -57,6 +57,11 @@ the typed object under `value`. It keeps only the current element in memory.
 | `GPXReader::TRACK_START` / `TRACK_SEGMENT_START` / `TRACK_POINT` / `TRACK_SEGMENT_END` / `TRACK_END` | `Track`, `TrackSegment`, `TrackPoint`, `TrackSegment`, `Track` |
 | `GPXReader::DOCUMENT_END` | `Document` with accumulated root extensions |
 
+The `ROUTE_END`, `TRACK_SEGMENT_END` and `TRACK_END` values are lightweight
+markers: they carry the object's own metadata but not the points already
+yielded as separate events. Consumers that need the points must accumulate the
+intermediate events.
+
 ```php
 use Geo\GPX\GPXReader;
 
@@ -88,10 +93,15 @@ GPX element methods in schema order, then `end()`. `end()` returns the XML for
 `startString()` and `null` for `start()`. Out-of-order calls raise
 `Geo\Exception\LogicException`.
 
+Both `writeFile()` and `start()` write to a sibling temporary file and rename
+it over the destination in `end()`, so a validation or I/O failure never
+truncates an existing GPX file.
+
 Preserved `extensions` subtrees are an exception to point-level memory: each
 subtree is materialised whole, bounded to 128 nesting levels and 8 MiB of
-markup/content per `extensions` element. Full-document `readFile()` /
-`writeFile()` use the same parsing and writing core as the streaming APIs.
+markup/content per `extensions` element. Full-document and streaming modes
+share the XML helper layer and field parsers, but use separate route/track
+parsing loops.
 
 ## GeoJSON conversion properties
 
@@ -107,6 +117,20 @@ possible:
 `gpxTrack` is collision-free: the first track may use its name, while duplicate
 names use `track-<index>`. Features sharing `gpxTrack` merge back into one track
 ordered by `gpxSegment`. A one-point segment becomes a GeoJSON `Point`.
+
+## Intentional data loss
+
+GPX fields survive only when the target model has a matching field:
+
+| Target | Lost or degraded |
+|---|---|
+| GeoJSON | `magvar`, `geoidheight`, `fix`, `sat`, `hdop`, `vdop`, `pdop`, `ageofdgpsdata`, `dgpsid`; root metadata; point-level route/track metadata; extensions |
+| KML | point scalar fields that are not strings; extension trees; root metadata other than name and description; point-level route/track metadata |
+| Both | links on features that the target format cannot express; empty tracks and segments produce no feature |
+
+KML keeps the visible description: KML `<description>` is read as
+`properties.description` and written to GPX `<desc>`, while GPX `<desc>` is
+written as KML `<description>` rather than duplicated in `ExtendedData`.
 
 ## Validation
 

@@ -42,10 +42,22 @@ original track. Route placemarks carry `gpxType = "route"` for the same reason.
 `gpxTrack` is collision-free: the first track may use its name, while duplicate
 names use `track-<index>` so two same-named tracks do not merge on the way back.
 
-Feature IDs must be XML ID values (an NCName string). Numeric IDs and strings
-containing spaces or colons are rejected instead of producing invalid KML.
-Empty `Point`, `LineString` and `Polygon` shapes round-trip; an empty geometry
-is written as an empty KML geometry.
+Feature IDs must be XML ID values (an NCName string). The writer's check is an
+ASCII-only subset of NCName: numeric IDs and strings containing spaces or
+colons are rejected instead of producing invalid KML. The reader keeps a
+Placemark `@id` as-is, so an invalid incoming id fails only when the document is
+written back as KML. An empty `Point`, `LineString` and `Polygon` shape
+round-trips; an empty geometry is written as an empty KML geometry.
+
+KML polygon winding is normalised on output: the exterior ring is written
+counterclockwise and holes clockwise, as KML 2.2 expects. Coordinates are
+written as longitude, latitude and optional altitude; any additional GeoJSON
+ordinates are dropped in KML output. `gx:coord` always contains exactly three
+values.
+
+Descriptions are visible, not just `ExtendedData`: KML `<description>` is read
+as `properties.description` and written back to KML and to GPX `<desc>`. A GPX
+`<desc>` becomes the KML `<description>` instead of a duplicate `Data` entry.
 
 ## Lossiness
 
@@ -54,6 +66,33 @@ network links, regions, views, updates, schemas and vendor extensions are not
 modelled. `ExtendedData` values are kept as strings; arrays and objects are
 not written into KML. Coordinates written as `gx:coord` always carry an
 altitude (`0` when the source had none).
+
+| Lost or degraded | Details |
+|---|---|
+| `TimeSpan/begin`, `end` | kept in properties but have no GPX equivalent |
+| `address` | kept in properties but has no GPX equivalent |
+| `gx:SimpleArrayData` | ignored on read; only scalar `Data`/`SimpleData` are mapped |
+| root metadata | only `name` and `description` are read or written; author, copyright, links, time, keywords and bounds are lost |
+| extension trees | GPX `ExtensionBag` is not written into KML |
+| extra position ordinates | KML keeps longitude, latitude and altitude only |
+| empty tracks/routes | an empty track produces no Placemark; an empty route produces a null-geometry feature |
+| extension arrays | arrays and objects in `ExtendedData` are not emitted |
+
+Flat `coordTimes` on `MultiLineString` and `GeometryCollection` are split per
+part on output; reading those shapes back yields nested `coordTimes`.
+
+The visible description mapping is preserved: KML `<description>` to GPX
+`<desc>` and GPX `<desc>` to KML `<description>`.
+
+## Input limits
+
+`KMLReader::readFile()` accepts any path that `XMLReader` can open, including
+stream wrappers. This is deliberate: `KMZReader` reads the KML entry through
+`zip://`. Callers passing untrusted paths should restrict them themselves.
+
+Container nesting is limited to 128 levels and geometry nesting to 64 levels;
+both throw `Geo\Exception\ParseException`. A single text field (name,
+description, coordinates or extension text) must still fit in memory.
 
 ## Usage
 
@@ -91,7 +130,13 @@ It rejects:
   ratio limits (configurable in the `KMZReader` constructor)
 
 The archive file path itself must not contain `#`, because `zip://` uses that
-character to separate the archive from the entry.
+character to separate the archive from the entry. `KMZWriter` rejects such a
+destination before creating any file.
+
+`KMZWriter` builds the archive in a temporary file next to the destination, so
+the final rename stays on one filesystem, and applies the normal umask-based
+file mode after the rename. A failed write leaves an existing archive
+untouched. The intermediate KML is written in the system temporary directory.
 
 `KMZWriter` stores one `doc.kml` plus explicitly supplied resources:
 

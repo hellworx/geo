@@ -2,6 +2,8 @@
 
 namespace Geo\Model\Extension;
 
+use Geo\Exception\InvalidArgumentException;
+
 final class ExtensionBag
 {
     /** @var list<XmlElement> */
@@ -12,7 +14,19 @@ final class ExtensionBag
      */
     public function __construct(array $elements = [])
     {
-        $this->elements = array_values($elements);
+        $elements = array_values($elements);
+        /** @var array<int, mixed> $input */
+        $input = $elements;
+        foreach ($input as $index => $element) {
+            if (!$element instanceof XmlElement) {
+                throw new InvalidArgumentException(sprintf(
+                    'ExtensionBag element at index %d must be an instance of %s.',
+                    $index,
+                    XmlElement::class
+                ));
+            }
+        }
+        $this->elements = $elements;
     }
 
     public function add(XmlElement $element): void

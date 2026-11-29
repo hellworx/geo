@@ -4,6 +4,7 @@ namespace Tests\Geo\GeoJSON;
 
 use Geo\Exception\InvalidArgumentException;
 use Geo\Exception\ParseException;
+use Geo\Exception\RuntimeException;
 use Geo\GeoJSON\GeoJSONReader;
 use Geo\GeoJSON\GeoJSONWriter;
 use Geo\GPX\GPXReader;
@@ -148,23 +149,34 @@ JSON;
         $this->assertInstanceOf(\stdClass::class, $geometry->getForeignMembers()['custom']);
     }
 
-    public function testInapplicableStandardMembersRemainForeignMembers(): void
+    public function testRejectsInapplicableStandardMembers(): void
     {
-        $point = $this->reader->readString('{"type":"Point","coordinates":[1,2],"geometries":{"keep":true}}');
-        $geometry = $point->getGeometry();
-        $this->assertInstanceOf(Point::class, $geometry);
-        $this->assertInstanceOf(\stdClass::class, $geometry->getForeignMembers()['geometries']);
+        foreach ([
+            '{"type":"Point","coordinates":[1,2],"geometries":[]}' => 'Point geometry',
+            '{"type":"LineString","coordinates":[[1,2],[3,4]],"geometries":[]}' => 'LineString geometry',
+            '{"type":"GeometryCollection","coordinates":[],"geometries":[]}' => 'GeometryCollection',
+        ] as $json => $context) {
+            try {
+                $this->reader->readString($json);
+                $this->fail(sprintf('Expected %s to be rejected.', $context));
+            } catch (ParseException $exception) {
+                $this->assertStringContainsString($context, $exception->getMessage());
+            }
+        }
+    }
 
-        $collection = $this->reader->readString('{"type":"GeometryCollection","coordinates":{"keep":true},"geometries":[]}');
-        $geometry = $collection->getGeometry();
-        $this->assertInstanceOf(GeometryCollection::class, $geometry);
-        $this->assertInstanceOf(\stdClass::class, $geometry->getForeignMembers()['coordinates']);
+    public function testAcceptsGeometryTypesWithoutForeignStandardMembers(): void
+    {
+        $point = $this->reader->readString('{"type":"Point","coordinates":[1,2]}')->getGeometry();
+        $this->assertInstanceOf(Point::class, $point);
+        $this->assertSame([], $point->getForeignMembers());
 
-        $roundTripped = $this->reader->readString($this->writer->writeString($point));
-        $this->assertSame(
-            ['keep' => true],
-            (array) $roundTripped->getGeometry()?->getForeignMembers()['geometries']
-        );
+        $collection = $this->reader->readString(
+            '{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]}]}'
+        )->getGeometry();
+        $this->assertInstanceOf(GeometryCollection::class, $collection);
+        $this->assertCount(1, $collection->getGeometries());
+        $this->assertSame([], $collection->getForeignMembers());
     }
 
     public function testReadsAndWritesEmptyPointCoordinates(): void
@@ -258,18 +270,36 @@ JSON);
     {
         $document = new Document();
         $document->setRootType('FeatureCollection');
-        $document->setForeignMember('features', 'bad');
-        $document->setForeignMember('type', 'bad');
+        foreach (['features', 'type', 'coordinates', 'geometries', 'geometry', 'properties', 'bbox'] as $name) {
+            $document->setForeignMember($name, 'bad');
+        }
         $feature = new Feature(new Point(new Position(1.0, 2.0)));
-        $feature->setForeignMember('geometry', 'bad');
-        $feature->setForeignMember('id', true);
+        foreach (['geometry', 'id', 'coordinates', 'geometries', 'features', 'bbox', 'type', 'properties'] as $name) {
+            $feature->setForeignMember($name, 'bad');
+        }
         $document->addFeature($feature);
 
         $decoded = json_decode($this->writer->writeString($document), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame('FeatureCollection', $decoded['type']);
-        $this->assertIsArray($decoded['features']);
+        $this->assertSame(['type', 'features'], array_keys($decoded));
         $this->assertSame('Point', $decoded['features'][0]['geometry']['type']);
-        $this->assertArrayNotHasKey('id', $decoded['features'][0]);
+        $this->assertSame(['type', 'geometry', 'properties'], array_keys($decoded['features'][0]));
+    }
+
+    public function testGeometryRootForeignMembersCannotOverwriteStandardMembers(): void
+    {
+        $point = new Point(new Position(1.0, 2.0));
+        foreach (['coordinates', 'geometries', 'features', 'geometry', 'properties', 'bbox'] as $name) {
+            $point->setForeignMember($name, 'bad');
+        }
+        $document = new Document();
+        $document->setGeometry($point);
+        foreach (['type', 'bbox', 'coordinates', 'geometries', 'features', 'geometry', 'properties'] as $name) {
+            $document->setForeignMember($name, 'bad');
+        }
+
+        $decoded = json_decode($this->writer->writeString($document), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(['type', 'coordinates'], array_keys($decoded));
+        $this->assertSame([1.0, 2.0], $decoded['coordinates']);
     }
 
     public function testWriterCorrectsRingWinding(): void
@@ -616,6 +646,47 @@ JSON);
         }
     }
 
+    public function testRejectsFullDocumentWhileIncrementalDocumentIsOpen(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'geo-incremental-');
+        $this->assertNotFalse($path);
+
+        try {
+            $writer = new GeoJSONWriter();
+            $writer->start($path);
+            try {
+                $writer->writeString(new Document());
+                $this->fail('writeString() must be rejected while start() is open.');
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        } finally {
+            @unlink($path);
+            foreach (glob($path . '.tmp.*') ?: [] as $temporary) {
+                @unlink($temporary);
+            }
+        }
+    }
+
+    public function testRejectsFileWriteWhileIncrementalMemoryDocumentIsOpen(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'geo-incremental-');
+        $this->assertNotFalse($path);
+
+        try {
+            $writer = new GeoJSONWriter();
+            $writer->startString();
+            try {
+                $writer->writeFile(new Document(), $path);
+                $this->fail('writeFile() must be rejected while startString() is open.');
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        } finally {
+            @unlink($path);
+        }
+    }
+
     public function testGpsFeaturesMapWithTypeAndSegmentMetadata(): void
     {
         $document = new Document();
@@ -879,6 +950,42 @@ JSON);
         $point->setTimeString('2026-01-02T03:04:05Z');
 
         return $point;
+    }
+
+    public function testGpxScalarPointFieldsAreLostThroughGeoJson(): void
+    {
+        $gpx = '<gpx version="1.1" creator="tests" xmlns="http://www.topografix.com/GPX/1/1">'
+            . '<wpt lat="1" lon="2"><fix>3d</fix><sat>9</sat><hdop>0.8</hdop><vdop>1.1</vdop>'
+            . '<pdop>1.2</pdop><geoidheight>12.5</geoidheight><magvar>1.5</magvar>'
+            . '<ageofdgpsdata>2</ageofdgpsdata><dgpsid>7</dgpsid></wpt></gpx>';
+
+        $geojson = $this->writer->writeString((new GPXReader())->readString($gpx));
+        $decoded = json_decode($geojson, true, 512, JSON_THROW_ON_ERROR);
+
+        foreach (
+            ['fix', 'sat', 'hdop', 'vdop', 'pdop', 'geoidheight', 'magvar', 'ageofdgpsdata', 'dgpsid']
+            as $name
+        ) {
+            $this->assertArrayNotHasKey($name, $decoded['features'][0]['properties'] ?? []);
+        }
+    }
+
+    public function testGpxMetadataIsLostThroughGeoJson(): void
+    {
+        $gpx = '<gpx version="1.1" creator="tests" xmlns="http://www.topografix.com/GPX/1/1">'
+            . '<metadata><name>Doc</name><desc>Desc</desc>'
+            . '<author><name>Jane</name></author>'
+            . '<copyright author="Jane"><year>2026</year></copyright>'
+            . '<link href="https://example.com"><text>Site</text></link>'
+            . '<time>2026-01-01T00:00:00Z</time><keywords>a,b</keywords>'
+            . '<bounds minlat="1" minlon="2" maxlat="3" maxlon="4"/></metadata>'
+            . '<wpt lat="1" lon="2"><name>P</name></wpt></gpx>';
+
+        $geojson = $this->writer->writeString((new GPXReader())->readString($gpx));
+        $back = (new GPXWriter())->writeString($this->reader->readString($geojson));
+        $metadata = (new GPXReader())->readString($back)->getMetadata();
+
+        $this->assertNull($metadata);
     }
 
     private function writeFixture(string $contents): string

@@ -73,11 +73,11 @@ final class BoundingBox
 
     public function getNorth(): float
     {
-        return $this->values[count($this->values) / 2 + 1];
+        return $this->values[intdiv(count($this->values), 2) + 1];
     }
 
     public function getEast(): float
     {
-        return $this->values[count($this->values) / 2];
+        return $this->values[intdiv(count($this->values), 2)];
     }
 }

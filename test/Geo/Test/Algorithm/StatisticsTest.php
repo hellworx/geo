@@ -173,6 +173,25 @@ final class StatisticsTest extends TestCase
         $this->assertSame(0.0, $result->getBounds()?->getMinLatitude());
     }
 
+    public function testGenericFeatureCoordTimesDoNotProduceTimeStatistics(): void
+    {
+        $document = new Document();
+        $document->addFeature(new Feature(
+            new LineString([new Position(0.0, 0.0), new Position(0.0, 0.001)]),
+            (object) ['coordTimes' => ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z']]
+        ));
+
+        $result = Statistics::analyze($document);
+
+        $this->assertGreaterThan(0.0, $result->getLength());
+        $this->assertSame(0, $result->getPointCount());
+        $this->assertNull($result->getStartTime());
+        $this->assertNull($result->getEndTime());
+        $this->assertSame(0.0, $result->getMovingSeconds());
+        $this->assertNull($result->getMaxSpeed());
+        $this->assertNull($result->getAverageSpeed());
+    }
+
     public function testBoundsUseTheMinimalAntimeridianInterval(): void
     {
         $document = new Document();

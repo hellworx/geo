@@ -20,6 +20,8 @@ use Geo\Model\Geometry\Position;
 use Geo\Model\GPS\Route;
 use Geo\Model\GPS\Track;
 use Geo\Model\GPS\TrackSegment;
+use Geo\Model\GPS\Waypoint;
+use Geo\Model\TimeString;
 use Geo\WriterInterface;
 
 /**
@@ -129,6 +131,8 @@ final class KMLWriter implements WriterInterface
             $properties->gpxSegment = $segmentIndex;
         } elseif ($feature instanceof Route) {
             $properties->gpxType = 'route';
+        } elseif ($feature instanceof Waypoint) {
+            $properties->gpxType = 'waypoint';
         }
         $writer->startElement('Placemark');
 
@@ -144,7 +148,14 @@ final class KMLWriter implements WriterInterface
 
         $this->writeText($writer, 'name', $this->stringProperty($properties, 'name'));
         $this->writeText($writer, 'address', $this->stringProperty($properties, 'address'));
-        $this->writeText($writer, 'description', $this->stringProperty($properties, 'description'));
+        $description = $this->stringProperty($properties, 'description');
+        if ($description === null) {
+            $description = $this->stringProperty($properties, 'desc');
+            if ($description !== null) {
+                unset($properties->desc);
+            }
+        }
+        $this->writeText($writer, 'description', $description);
         $this->writeTime($writer, $properties);
         $this->writeExtendedData($writer, $properties);
         if ($segment !== null) {
@@ -180,8 +191,9 @@ final class KMLWriter implements WriterInterface
 
     private function writeTime(\XMLWriter $writer, \stdClass $properties): void
     {
-        $time = $this->stringProperty($properties, 'time');
+        $time = $this->propertyValue($properties, 'time');
         if ($time !== null) {
+            $this->assertKmlTime($time, 'time');
             $writer->startElement('TimeStamp');
             $this->writeText($writer, 'when', $time);
             $writer->endElement();
@@ -189,8 +201,14 @@ final class KMLWriter implements WriterInterface
             return;
         }
 
-        $begin = $this->stringProperty($properties, 'begin');
-        $end = $this->stringProperty($properties, 'end');
+        $begin = $this->propertyValue($properties, 'begin');
+        $end = $this->propertyValue($properties, 'end');
+        if ($begin !== null) {
+            $this->assertKmlTime($begin, 'begin');
+        }
+        if ($end !== null) {
+            $this->assertKmlTime($end, 'end');
+        }
         if ($begin === null && $end === null) {
             return;
         }
@@ -198,6 +216,90 @@ final class KMLWriter implements WriterInterface
         $this->writeText($writer, 'begin', $begin);
         $this->writeText($writer, 'end', $end);
         $writer->endElement();
+    }
+
+    /**
+     * Reads a time property without silently discarding a non-string value.
+     */
+    private function propertyValue(\stdClass $properties, string $name): ?string
+    {
+        if (!property_exists($properties, $name)) {
+            return null;
+        }
+        $value = $properties->{$name};
+        if ($value === null) {
+            return null;
+        }
+        if (!is_string($value)) {
+            throw new InvalidArgumentException(sprintf('A KML %s value must be a string.', $name));
+        }
+
+        return $value;
+    }
+
+    /**
+     * KML's dateTimeType is the union of xsd:dateTime, date, gYearMonth and
+     * gYear. Reject anything outside it so output stays schema-valid.
+     */
+    private function assertKmlTime(string $value, string $field): void
+    {
+        if ($value === '') {
+            throw new InvalidArgumentException(sprintf('A KML %s value must not be empty.', $field));
+        }
+        if (!$this->isKmlTime($value)) {
+            throw new InvalidArgumentException(sprintf('Invalid KML %s value "%s".', $field, $value));
+        }
+    }
+
+    private function isKmlTime(string $value): bool
+    {
+        if (
+            preg_match(
+                '/^(-?\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/',
+                $value,
+                $matches
+            ) === 1
+        ) {
+            return $this->validDate($matches[1], $matches[2], $matches[3])
+                && (int) $matches[4] < 24
+                && (int) $matches[5] < 60
+                && (int) $matches[6] <= 60
+                && $this->validTimezone($matches[7] ?? '');
+        }
+        if (preg_match('/^(-?\d{4,})-(\d{2})-(\d{2})(Z|[+-]\d{2}:\d{2})?$/', $value, $matches) === 1) {
+            return $this->validDate($matches[1], $matches[2], $matches[3])
+                && $this->validTimezone($matches[4] ?? '');
+        }
+        if (preg_match('/^(-?\d{4,})-(\d{2})(Z|[+-]\d{2}:\d{2})?$/', $value, $matches) === 1) {
+            $month = (int) $matches[2];
+
+            return $month >= 1 && $month <= 12 && $this->validTimezone($matches[3] ?? '');
+        }
+        if (preg_match('/^(-?\d{4,})(Z|[+-]\d{2}:\d{2})?$/', $value, $matches) === 1) {
+            return trim(ltrim($matches[1], '-'), '0') !== ''
+                && $this->validTimezone($matches[2] ?? '');
+        }
+
+        return false;
+    }
+
+    private function validDate(string $year, string $month, string $day): bool
+    {
+        $monthNumber = (int) $month;
+        $dayNumber = (int) $day;
+        if (trim(ltrim($year, '-'), '0') === '' || $monthNumber < 1 || $monthNumber > 12 || $dayNumber < 1) {
+            return false;
+        }
+        $yearNumber = (int) $year;
+        $leap = $yearNumber % 4 === 0 && ($yearNumber % 100 !== 0 || $yearNumber % 400 === 0);
+        $days = [31, $leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+        return $dayNumber <= $days[$monthNumber - 1];
+    }
+
+    private function validTimezone(string $timezone): bool
+    {
+        return $timezone === '' || TimeString::isValidTimezone($timezone);
     }
 
     private function writeExtendedData(\XMLWriter $writer, \stdClass $properties): void
@@ -353,7 +455,11 @@ final class KMLWriter implements WriterInterface
         }
         if ($geometry instanceof GeometryCollection) {
             $children = $geometry->getGeometries();
-            $nested = $this->nestedChildTimes($times, count($children));
+            $nested = $this->nestedChildTimes($times, count($children))
+                ?? $this->flatTimes($times, array_map(
+                    fn (Geometry $child): int => $this->geometryPositionCount($child),
+                    $children
+                ));
             $writer->startElement('MultiGeometry');
             foreach ($children as $index => $child) {
                 $childTimes = $nested === null ? null : ($nested[$index] ?? null);
@@ -366,7 +472,11 @@ final class KMLWriter implements WriterInterface
     private function writeMultiLine(\XMLWriter $writer, MultiLineString $geometry, mixed $times): void
     {
         $lines = $geometry->getLineStrings();
-        $nested = $this->nestedLineTimes($times, $lines);
+        $nested = $this->nestedLineTimes($times, $lines)
+            ?? $this->flatTimes($times, array_map(
+                static fn (LineString $line): int => $line->count(),
+                $lines
+            ));
         if ($nested !== null) {
             $allSafe = true;
             foreach ($lines as $index => $line) {
@@ -456,15 +566,59 @@ final class KMLWriter implements WriterInterface
         $writer->startElement('Polygon');
         foreach ($polygon->getRings() as $index => $ring) {
             $writer->startElement($index === 0 ? 'outerBoundaryIs' : 'innerBoundaryIs');
-            $this->writeRing($writer, $ring);
+            $this->writePolygonRing($writer, $ring, $index === 0);
             $writer->endElement();
         }
         $writer->endElement();
     }
 
     /**
+     * KML 2.2 expects a counterclockwise exterior ring and clockwise holes.
+     */
+    private function writePolygonRing(\XMLWriter $writer, LinearRing $ring, bool $exterior): void
+    {
+        $positions = $ring->getPositions();
+        if ($positions !== [] && $this->isCounterClockwise($ring) !== $exterior) {
+            $positions = array_reverse($positions);
+        }
+        $writer->startElement('LinearRing');
+        $writer->writeElement('coordinates', $this->coordinatesText($positions));
+        $writer->endElement();
+    }
+
+    private function isCounterClockwise(LinearRing $ring): bool
+    {
+        $positions = $ring->getPositions();
+        $count = count($positions);
+        if ($count < 2) {
+            return false;
+        }
+
+        // Unwrap longitudes so an antimeridian-crossing edge does not flip
+        // the signed area.
+        $xs = [$positions[0]->getLongitude()];
+        for ($index = 1; $index < $count; $index++) {
+            $delta = $positions[$index]->getLongitude() - $positions[$index - 1]->getLongitude();
+            if ($delta > 180.0) {
+                $delta -= 360.0;
+            } elseif ($delta < -180.0) {
+                $delta += 360.0;
+            }
+            $xs[] = $xs[$index - 1] + $delta;
+        }
+
+        $area = 0.0;
+        for ($index = 0; $index + 1 < $count; $index++) {
+            $area += $xs[$index] * $positions[$index + 1]->getLatitude()
+                - $xs[$index + 1] * $positions[$index]->getLatitude();
+        }
+
+        return $area > 0.0;
+    }
+
+    /**
      * @param list<Position> $positions
-     * @param list<string|null> $times
+     * @param array<int|string, mixed> $times
      */
     private function writeGxTrack(\XMLWriter $writer, array $positions, array $times): void
     {
@@ -473,6 +627,10 @@ final class KMLWriter implements WriterInterface
             if ($time === null) {
                 continue;
             }
+            if (!is_string($time)) {
+                throw new InvalidArgumentException('KML coordTimes entries must be strings or null.');
+            }
+            $this->assertKmlTime($time, 'coordTimes');
             $this->writeText($writer, 'when', $time);
         }
         foreach ($positions as $position) {
@@ -494,9 +652,11 @@ final class KMLWriter implements WriterInterface
     {
         $tuples = [];
         foreach ($positions as $position) {
+            // KML coordinate tuples are longitude,latitude[,altitude]; any
+            // further GeoJSON ordinates have no KML meaning.
             $tuples[] = implode(',', array_map(
                 fn (float $value): string => $this->number($value),
-                $position->toArray()
+                array_slice($position->toArray(), 0, 3)
             ));
         }
 
@@ -573,6 +733,83 @@ final class KMLWriter implements WriterInterface
         }
 
         return $times;
+    }
+
+    /**
+     * Splits a flat coordTimes list into per-part lists. Returns null when the
+     * input is not a flat list or its length does not match the parts.
+     *
+     * @param list<int> $counts
+     * @return list<array<int, mixed>>|null
+     */
+    private function flatTimes(mixed $times, array $counts): ?array
+    {
+        if (!is_array($times) || count($times) !== array_sum($counts)) {
+            return null;
+        }
+        $values = array_values($times);
+        foreach ($values as $value) {
+            if ($value !== null && !is_string($value)) {
+                return null;
+            }
+        }
+        $split = [];
+        $offset = 0;
+        foreach ($counts as $count) {
+            $split[] = array_slice($values, $offset, $count);
+            $offset += $count;
+        }
+
+        return $split;
+    }
+
+    private function geometryPositionCount(Geometry $geometry): int
+    {
+        if ($geometry instanceof Point) {
+            return $geometry->getPosition() === null ? 0 : 1;
+        }
+        if ($geometry instanceof MultiPoint) {
+            return count($geometry->getPositions());
+        }
+        if ($geometry instanceof LineString) {
+            return $geometry->count();
+        }
+        if ($geometry instanceof MultiLineString) {
+            $count = 0;
+            foreach ($geometry->getLineStrings() as $line) {
+                $count += $line->count();
+            }
+
+            return $count;
+        }
+        if ($geometry instanceof Polygon) {
+            $count = 0;
+            foreach ($geometry->getRings() as $ring) {
+                $count += $ring->count();
+            }
+
+            return $count;
+        }
+        if ($geometry instanceof MultiPolygon) {
+            $count = 0;
+            foreach ($geometry->getPolygons() as $polygon) {
+                foreach ($polygon->getRings() as $ring) {
+                    $count += $ring->count();
+                }
+            }
+
+            return $count;
+        }
+        if ($geometry instanceof GeometryCollection) {
+            $count = 0;
+            foreach ($geometry->getGeometries() as $child) {
+                $count += $this->geometryPositionCount($child);
+            }
+
+            return $count;
+        }
+
+        return 0;
     }
 
     /**
