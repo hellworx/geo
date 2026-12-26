@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added read-only OSF (OsmAnd package) support: `Geo\OSF\OSFReader` extracts
+  the GPX entries listed in `items.json` into one `Document`, preserving the
+  decoded manifest in the `Metadata` property `osf`. Non-GPX items, unlisted
+  entries and per-file metadata are intentionally lost; see `docs/OSF.md`.
 - Renamed repository URLs and sample creators from `hellworx/geodata` to
   `hellworx/geo`.
 - Made GPX file writes atomic, including the incremental `start()`/`end()` API.

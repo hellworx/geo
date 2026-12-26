@@ -152,7 +152,7 @@ Entry names must be safe relative paths. Resources are added in sorted order.
 A document read from KMZ does not copy its original resources automatically;
 pass any files the KML references explicitly.
 
-KMZ requires `ext-zip`; the rest of the library does not.
+KMZ requires `ext-zip`; OSF also requires it. The rest of the library does not.
 
 ## Security
 

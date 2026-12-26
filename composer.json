@@ -1,6 +1,6 @@
 {
     "name": "hellworx/geo",
-    "description": "Geo is a small, dependency free PHP library for converting GPS data between GPX, GeoJSON, KML and KMZ",
+    "description": "Geo is a small, dependency free PHP library for converting GPS data between GPX, GeoJSON, KML and KMZ, and extracting GPX from OsmAnd .osf packages",
     "type": "library",
     "homepage": "https://github.com/hellworx/geo",
     "license": "MIT",
@@ -16,7 +16,7 @@
         "source": "https://github.com/hellworx/geo",
         "issues": "https://github.com/hellworx/geo/issues"
     },
-    "keywords": ["gps", "gpx", "geojson", "kml", "kmz", "gis"],
+    "keywords": ["gps", "gpx", "geojson", "kml", "kmz", "osf", "osmand", "gis"],
     "require": {
         "php": ">=8.1 <9.0",
         "ext-json": "*",
@@ -38,6 +38,6 @@
         }
     },
     "suggest": {
-        "ext-zip": "Required for KMZ reading and writing"
+        "ext-zip": "Required for KMZ and OSF reading and KMZ writing"
     }
 }

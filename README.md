@@ -1,7 +1,8 @@
 # Geo
 
 Geo is a small, dependency-free PHP library for converting GPS data between
-GPX, GeoJSON, KML and KMZ.
+GPX, GeoJSON, KML and KMZ, and for extracting GPX data from OsmAnd `.osf`
+packages.
 
 - PHP 8.1+, MIT, PSR-4, namespace `Geo\`
 - One shared `Document` model; every reader output can be passed to every writer
@@ -21,7 +22,7 @@ composer require hellworx/geo
 ```
 
 Requirements: PHP 8.1+, `ext-json`, `ext-xmlreader` and `ext-xmlwriter`.
-`ext-zip` is required only for KMZ.
+`ext-zip` is required only for KMZ and OSF.
 
 ## Conversion
 
@@ -46,7 +47,8 @@ use Geo\KMZ\KMZWriter;
 
 ## Common API
 
-Every format has exactly one reader and one writer:
+Every format has exactly one reader. GPX, GeoJSON, KML and KMZ also have
+exactly one writer each; OSF is read-only (GPX extraction).
 
 ```php
 interface ReaderInterface
@@ -68,6 +70,7 @@ interface WriterInterface
 | GeoJSON | `Geo\GeoJSON\GeoJSONReader`, `GeoJSONWriter` | streaming feature I/O |
 | KML | `Geo\KML\KMLReader`, `KMLWriter` | streaming placemarks |
 | KMZ | `Geo\KMZ\KMZReader`, `KMZWriter` | requires `ext-zip` |
+| OSF | `Geo\OSF\OSFReader` (read-only) | OsmAnd package; extracts GPX entries, requires `ext-zip` |
 
 Errors come from `Geo\Exception`; `GeoException` is their common interface.
 Malformed input raises `ParseException`, invalid values raise
@@ -137,6 +140,9 @@ $writer->end();
 - `KMLReader::streamFeatures()` yields placemarks; `KMZReader` streams the main
   KML entry through `zip://` without extracting the archive.
 - `KMZWriter` writes the KML to a temporary file and adds resources directly.
+- OSF has no streaming API: `OSFReader::readFile()` / `readString()` parse
+  each GPX entry one at a time and flatten the features into one `Document`.
+  See [OSF.md](docs/OSF.md).
 
 Streaming splits at feature boundaries. A single enormous geometry still needs
 to fit in memory.
@@ -194,6 +200,9 @@ model and the format guides for mapping details.
   Extra position ordinates are dropped beyond altitude.
 - **KMZ**: safe relative entry names, archive security limits and optional
   resources. The archive path must not contain `#`.
+- **OSF**: GPX entries only, extracted from the `items.json` manifest in
+  order; non-GPX items, unlisted entries and per-file metadata are lost.
+  The decoded manifest is kept in the `Metadata` property `osf`. Read-only.
 
 ## Development
 
@@ -220,6 +229,7 @@ src/Geo/
 ├── GPX/         GPXReader, GPXWriter
 ├── KML/         KMLReader, KMLWriter
 ├── KMZ/         KMZReader, KMZWriter
+├── OSF/         OSFReader (read-only GPX extraction)
 ├── Model/       Document, Feature, Geometry, GPS, Metadata, extensions
 ├── ReaderInterface.php
 └── WriterInterface.php

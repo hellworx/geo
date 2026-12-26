@@ -36,8 +36,9 @@ examples:
 	if php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then \
 		php examples/kml-to-kmz.php examples/data/sample.kml "$$tmp/sample.kmz"; \
 		php examples/kmz-to-kml.php "$$tmp/sample.kmz" "$$tmp/sample.kml"; \
+		php examples/read-osf.php; \
 	else \
-		echo "KMZ examples skipped: ext-zip is not available"; \
+		echo "KMZ/OSF examples skipped: ext-zip is not available"; \
 	fi
 
 check: test lint phpstan examples

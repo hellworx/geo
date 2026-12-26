@@ -35,6 +35,7 @@ src/Geo/
 ├── GPX/         GPXReader, GPXWriter
 ├── KML/         KMLReader, KMLWriter
 ├── KMZ/         KMZReader, KMZWriter
+├── OSF/         OSFReader (read-only GPX extraction)
 ├── Model/
 │   ├── Document.php, Feature.php, FeatureInterface.php, Metadata.php,
 │   │   TimeString.php
@@ -53,7 +54,7 @@ layout. Shared helpers and fixtures live under `test/Geo/Test/Support/` and
 `test/Geo/Test/fixtures/`.
 
 User documentation is `README.md` plus `docs/Model.md`, `docs/GPX.md`,
-`docs/GeoJSON.md`, `docs/KML.md` and `docs/Algorithms.md`. Keep API recipes in
+`docs/GeoJSON.md`, `docs/KML.md`, `docs/OSF.md` and `docs/Algorithms.md`. Keep API recipes in
 the README, algorithm semantics in `docs/Algorithms.md`, and format
 mapping/limits in the format guides; there is no separate general API guide.
 
@@ -64,8 +65,9 @@ mapping/limits in the format guides; there is no separate general API guide.
 - Format acronyms are always upper case in namespaces, classes and files:
   `Geo\GPX\GPXReader`, `Geo\GeoJSON\GeoJSONWriter`, `Geo\KML\KMLReader`,
   `Geo\KMZ\KMZReader`. Never `Gpx`, `Kml`, `Kmz` or `GeoJson`.
-- Exactly one reader and one writer class per format directory. No converters,
-  helpers or extra classes in `Geo/GPX`, `Geo/GeoJSON`, `Geo/KML`, `Geo/KMZ`.
+- Exactly one reader and one writer class per format directory, except OSF
+  which is reader-only (`OSFReader`). No converters, helpers or extra
+  classes in `Geo/GPX`, `Geo/GeoJSON`, `Geo/KML`, `Geo/KMZ` or `Geo/OSF`.
 - Conversion happens through the shared model: every reader returns the same
   `Document`, and every writer accepts it. There is no cross-format converter
   class.
@@ -87,7 +89,12 @@ mapping/limits in the format guides; there is no separate general API guide.
 - Large files: keep bounded-memory paths for GPX (`stream()` /
   `start()/apply()/end()`), GeoJSON (`streamFeatures()` /
   `start()/writeFeature()/end()`), KML and KMZ. A single enormous geometry is
-  still one in-memory feature; that limitation is documented.
+  still one in-memory feature; that limitation is documented. OSF has no
+  streaming API: `OSFReader` reads each inner GPX entry one at a time with
+  `ZipArchive::getFromName()` and `GPXReader::readString()`, flattening
+  features into one `Document`; the decoded manifest is stored in the
+  `Metadata` property `osf`. OSF ZIP validation mirrors `KMZReader` but is
+  duplicated privately (no shared helper in a format directory).
 
 ## Model rules
 

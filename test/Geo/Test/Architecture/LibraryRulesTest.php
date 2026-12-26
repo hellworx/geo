@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class LibraryRulesTest extends TestCase
 {
-    private const FORMATS = ['GPX', 'GeoJSON', 'KML', 'KMZ'];
+    private const FORMATS = ['GPX', 'GeoJSON', 'KML', 'KMZ', 'OSF'];
 
     public function testEveryLibraryExceptionImplementsTheCommonInterface(): void
     {

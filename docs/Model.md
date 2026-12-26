@@ -119,9 +119,10 @@ the raw string. Setting a raw string again replaces the parsed value.
 - bounds (`Metadata\Bounds`);
 - extensions and arbitrary properties via `getProperty()` / `setProperty()`.
 
-The property bag is caller-owned. No reader populates it and no writer emits it;
-use format extensions or feature properties when a value must survive a
-conversion.
+The property bag is caller-owned and no writer emits it. The one exception
+on read is `OSFReader`, which populates the `osf` property with the decoded
+package manifest; use format extensions or feature properties when a value
+must survive a conversion.
 
 ## Extensions
 

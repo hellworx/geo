@@ -14,6 +14,7 @@ use Geo\Model\Geometry\Point;
 use Geo\Model\Geometry\Position;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Geo\Support\ZipArchiveFactory;
 
 final class KMZTest extends TestCase
 {
@@ -69,7 +70,7 @@ final class KMZTest extends TestCase
 
     public function testChoosesDocKmlOverOtherRootEntries(): void
     {
-        $path = $this->archive([
+        $path = ZipArchiveFactory::create([
             'b.kml' => $this->kml('Root B'),
             'a.kml' => $this->kml('Root A'),
             'doc.kml' => $this->kml('Doc'),
@@ -84,7 +85,7 @@ final class KMZTest extends TestCase
 
     public function testChoosesFirstSortedRootKml(): void
     {
-        $path = $this->archive(['b.kml' => $this->kml('Root B'), 'a.kml' => $this->kml('Root A')]);
+        $path = ZipArchiveFactory::create(['b.kml' => $this->kml('Root B'), 'a.kml' => $this->kml('Root A')]);
 
         try {
             $this->assertSame('Root A', (new KMZReader())->readFile($path)->getFeatures()[0]->getProperty('name'));
@@ -95,7 +96,7 @@ final class KMZTest extends TestCase
 
     public function testChoosesFirstSortedNestedKml(): void
     {
-        $path = $this->archive([
+        $path = ZipArchiveFactory::create([
             'nested/z.kml' => $this->kml('Nested Z'),
             'other/y.kml' => $this->kml('Nested Y'),
         ]);
@@ -140,7 +141,7 @@ final class KMZTest extends TestCase
     public function testRejectsTraversalAndAbsoluteEntries(): void
     {
         foreach (['../evil.kml', '/evil.kml', 'a/../../evil.kml', 'C:/evil.kml', 'a\\evil.kml'] as $name) {
-            $path = $this->archive([$name => $this->kml('Evil'), 'doc.kml' => $this->kml('Doc')]);
+            $path = ZipArchiveFactory::create([$name => $this->kml('Evil'), 'doc.kml' => $this->kml('Doc')]);
             try {
                 (new KMZReader())->readFile($path);
                 $this->fail('entry name "' . $name . '" must be rejected');
@@ -154,7 +155,7 @@ final class KMZTest extends TestCase
 
     public function testRejectsArchiveWithoutKml(): void
     {
-        $path = $this->archive(['readme.txt' => 'nothing']);
+        $path = ZipArchiveFactory::create(['readme.txt' => 'nothing']);
         try {
             $this->expectException(ParseException::class);
             (new KMZReader())->readFile($path);
@@ -179,7 +180,7 @@ final class KMZTest extends TestCase
         int $maxEntryBytes,
         int $maxTotalBytes
     ): void {
-        $path = $this->archive($entries);
+        $path = ZipArchiveFactory::create($entries);
         try {
             $this->expectException(ParseException::class);
             (new KMZReader($maxEntries, $maxEntryBytes, $maxTotalBytes))->readFile($path);
@@ -205,7 +206,7 @@ final class KMZTest extends TestCase
 
     public function testRejectsCompressionRatioOverLimit(): void
     {
-        $path = $this->rawArchive([[
+        $path = ZipArchiveFactory::createRaw([[
             'name' => 'doc.kml',
             'data' => '',
             'size' => 1000,
@@ -222,7 +223,7 @@ final class KMZTest extends TestCase
 
     public function testRejectsDuplicateEntries(): void
     {
-        $path = $this->rawArchive([
+        $path = ZipArchiveFactory::createRaw([
             ['name' => 'doc.kml', 'data' => $this->kml('One')],
             ['name' => 'doc.kml', 'data' => $this->kml('Two')],
         ]);
@@ -237,7 +238,7 @@ final class KMZTest extends TestCase
 
     public function testRejectsNonEmptyEntryWithZeroCompressedSize(): void
     {
-        $path = $this->rawArchive([[
+        $path = ZipArchiveFactory::createRaw([[
             'name' => 'doc.kml',
             'data' => $this->kml('Doc'),
             'compressed' => 0,
@@ -355,98 +356,6 @@ final class KMZTest extends TestCase
     {
         return '<kml xmlns="' . KMLReader::NS . '"><Document><Placemark><name>' . $name
             . '</name><Point><coordinates>1,2</coordinates></Point></Placemark></Document></kml>';
-    }
-
-    /**
-     * Builds a stored ZIP file directly so tests can create entries that
-     * ZipArchive itself would normalise (duplicates, bogus sizes).
-     *
-     * @param list<array{name: string, data: string, size?: int, compressed?: int}> $entries
-     */
-    private function rawArchive(array $entries): string
-    {
-        $local = '';
-        $central = '';
-        foreach ($entries as $entry) {
-            $name = $entry['name'];
-            $data = $entry['data'];
-            $size = $entry['size'] ?? strlen($data);
-            $compressed = $entry['compressed'] ?? strlen($data);
-            $crc = crc32($data);
-            $offset = strlen($local);
-
-            $local .= pack(
-                'VvvvvvVVVvv',
-                0x04034b50,
-                20,
-                0,
-                0,
-                0,
-                0,
-                $crc,
-                $compressed,
-                $size,
-                strlen($name),
-                0
-            ) . $name . $data;
-            $central .= pack(
-                'VvvvvvvVVVvvvvvVV',
-                0x02014b50,
-                20,
-                20,
-                0,
-                0,
-                0,
-                0,
-                $crc,
-                $compressed,
-                $size,
-                strlen($name),
-                0,
-                0,
-                0,
-                0,
-                0,
-                $offset
-            ) . $name;
-        }
-
-        $eocd = pack(
-            'VvvvvVVv',
-            0x06054b50,
-            0,
-            0,
-            count($entries),
-            count($entries),
-            strlen($central),
-            strlen($local),
-            0
-        );
-        $path = $this->temporaryPath();
-        file_put_contents($path, $local . $central . $eocd);
-
-        return $path;
-    }
-
-    /**
-     * @param array<string, string> $entries
-     */
-    private function archive(array $entries): string
-    {
-        $path = $this->temporaryPath();
-        $zip = new \ZipArchive();
-        if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            $this->fail('Unable to create a test archive.');
-        }
-        foreach ($entries as $name => $contents) {
-            if (!$zip->addFromString($name, $contents)) {
-                $zip->close();
-                $this->fail('Unable to add "' . $name . '" to a test archive.');
-            }
-        }
-        $zip->close();
-
-        return $path;
     }
 
     private function temporaryPath(): string
